@@ -372,6 +372,7 @@ func TestMCPAuthorizeApproveAndDenyFlows(t *testing.T) {
 			strings.Repeat("s", maxMCPStateBytes),
 			strings.Repeat("&", maxMCPStateBytes),
 			strings.Repeat("\"", maxMCPStateBytes),
+			strings.Repeat("\u2028", maxMCPStateBytes/3),
 		} {
 			maxGet := httptest.NewRequest(http.MethodGet, testMCPAuthorizeURL(maxClientID, longRedirect, state, testMCPCodeChallenge, longOrigin+"/mcp"), nil)
 			addLocalSessionCookie(t, maxGet, cfg.SessionKey, now)

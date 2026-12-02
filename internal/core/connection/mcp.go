@@ -143,7 +143,7 @@ func ValidateClientRegistration(name string, redirectURIs []string) error {
 
 // ValidateRedirectURI permits HTTPS non-IP hosts or exact loopback HTTP redirect URIs.
 func ValidateRedirectURI(raw string) error {
-	if raw == "" || len(raw) > MaxMCPRedirectURIBytes || strings.ContainsAny(raw, "#\"\\") {
+	if raw == "" || len(raw) > MaxMCPRedirectURIBytes || !isValidRFC3986ASCII(raw) || strings.ContainsAny(raw, "#\"\\") {
 		return ErrInvalidMCPRedirectURI
 	}
 	parsed, err := url.Parse(raw)
@@ -193,6 +193,15 @@ func IsValidPKCEChallenge(challenge string) bool {
 	}
 	decoded, err := base64.RawURLEncoding.DecodeString(challenge)
 	return err == nil && len(decoded) == sha256.Size && base64.RawURLEncoding.EncodeToString(decoded) == challenge
+}
+
+func isValidRFC3986ASCII(raw string) bool {
+	for i := 0; i < len(raw); i++ {
+		if raw[i] <= 0x20 || raw[i] >= 0x7f {
+			return false
+		}
+	}
+	return true
 }
 
 func isPKCEUnreserved(ch byte) bool {
