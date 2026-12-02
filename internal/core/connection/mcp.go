@@ -143,7 +143,7 @@ func ValidateClientRegistration(name string, redirectURIs []string) error {
 
 // ValidateRedirectURI permits HTTPS non-IP hosts or exact loopback HTTP redirect URIs.
 func ValidateRedirectURI(raw string) error {
-	if raw == "" || len(raw) > MaxMCPRedirectURIBytes || strings.Contains(raw, "#") {
+	if raw == "" || len(raw) > MaxMCPRedirectURIBytes || strings.ContainsAny(raw, "#\"\\") {
 		return ErrInvalidMCPRedirectURI
 	}
 	parsed, err := url.Parse(raw)

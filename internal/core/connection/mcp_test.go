@@ -32,6 +32,8 @@ func TestValidateRedirectURI(t *testing.T) {
 		"https://[fe80::1%25eth0]/cb",
 		"https://user:pass@claude.ai/cb",
 		"https://claude.ai/cb#fragment",
+		`https://claude.ai/cb?a="b"`,
+		`https://claude.ai/cb?a=\b`,
 		"https://claude.ai/" + strings.Repeat("a", MaxMCPRedirectURIBytes),
 		"http://127.0.0.2.evil.com/cb",
 	}

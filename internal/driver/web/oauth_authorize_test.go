@@ -354,24 +354,38 @@ func TestMCPAuthorizeApproveAndDenyFlows(t *testing.T) {
 	})
 
 	t.Run("max-size client fits pending authorize cookie", func(t *testing.T) {
+		longOrigin := "https://" + strings.Repeat("a", 60) + "." + strings.Repeat("b", 60) + "." + strings.Repeat("c", 60) + "." + strings.Repeat("d", 60) + ".com"
+		longCfg := config.Config{BaseURL: longOrigin, SessionKey: cfg.SessionKey, CookieSecure: true}
+		longRouter := newTestRouter(longCfg, provider.NewRegistry(localProvider.New(longCfg.BaseURL, "")), testutil.StubClock{Time: now}, nil)
+
 		longRedirect := "https://claude.ai/" + strings.Repeat("r", provider.MaxMCPRedirectURIBytes-len("https://claude.ai/"))
+		extraRedirect := "https://example.com/" + strings.Repeat("q", 96)
 		maxClientID := testMCPClientID(t, cfg.SessionKey, provider.MCPClient{
 			ClientName:   strings.Repeat("n", provider.MaxMCPClientNameBytes),
-			RedirectURIs: []string{longRedirect},
+			RedirectURIs: []string{longRedirect, extraRedirect},
 			IssuedAt:     now,
 		})
 		require.LessOrEqual(t, len(maxClientID), provider.MaxMCPClientIDBytes)
+		require.Greater(t, len(maxClientID), 950)
 
 		for _, state := range []string{
 			strings.Repeat("s", maxMCPStateBytes),
 			strings.Repeat("&", maxMCPStateBytes),
 			strings.Repeat("\"", maxMCPStateBytes),
 		} {
-			maxGet := httptest.NewRequest(http.MethodGet, testMCPAuthorizeURL(maxClientID, longRedirect, state, testMCPCodeChallenge, "https://myjournal.ink/mcp"), nil)
+			maxGet := httptest.NewRequest(http.MethodGet, testMCPAuthorizeURL(maxClientID, longRedirect, state, testMCPCodeChallenge, longOrigin+"/mcp"), nil)
 			addLocalSessionCookie(t, maxGet, cfg.SessionKey, now)
 			maxRes := httptest.NewRecorder()
-			router.ServeHTTP(maxRes, maxGet)
-			assert.Equal(t, http.StatusOK, maxRes.Code)
+			longRouter.ServeHTTP(maxRes, maxGet)
+			require.Equal(t, http.StatusOK, maxRes.Code)
+
+			var hasMCPCookie bool
+			for _, c := range maxRes.Result().Cookies() {
+				if c.Name == authsession.MCPAuthCookieName && len(c.Value) > 0 {
+					hasMCPCookie = true
+				}
+			}
+			assert.True(t, hasMCPCookie)
 		}
 	})
 

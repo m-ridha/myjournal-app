@@ -22,7 +22,7 @@ import (
 const (
 	maxMCPAuthorizeQueryBytes = 8192
 	maxMCPStateBytes          = 256
-	maxMCPResourceBytes       = 512
+	maxMCPResourceBytes       = 320
 	maxMCPActionBodyBytes     = 4096
 )
 
@@ -49,13 +49,9 @@ func registerMCPAuthorizeRoutes(r chi.Router, cfg Options, mcpCodec authsession.
 
 		current, sessionErr := currentSession(req, cfg.Session.Codec, registry, now)
 		if sessionErr != nil {
-			if fromQuery {
-				encoded, encodeErr := mcpCodec.EncodeMCPAuthorizeTx(tx)
-				if encodeErr != nil || len(encoded) > authsession.MaxEncodedBytes {
-					renderer.renderMCPError(w, http.StatusBadRequest)
-					return
-				}
-				http.SetCookie(w, authsession.MCPAuthCookie(encoded, now, cfg.Session.CookieSecure))
+			if fromQuery && !writeMCPAuthorizeCookie(w, mcpCodec, tx, now, cfg.Session.CookieSecure) {
+				renderer.renderMCPError(w, http.StatusBadRequest)
+				return
 			}
 			renderer.renderMCPSignIn(w, http.StatusOK, registry, client, tx)
 			return
@@ -72,12 +68,10 @@ func registerMCPAuthorizeRoutes(r chi.Router, cfg Options, mcpCodec authsession.
 				tx.Nonce = rotatedNonce
 			}
 			tx.AccountScope = scope
-			encoded, encodeErr := mcpCodec.EncodeMCPAuthorizeTx(tx)
-			if encodeErr != nil || len(encoded) > authsession.MaxEncodedBytes {
+			if !writeMCPAuthorizeCookie(w, mcpCodec, tx, now, cfg.Session.CookieSecure) {
 				renderer.renderMCPError(w, http.StatusBadRequest)
 				return
 			}
-			http.SetCookie(w, authsession.MCPAuthCookie(encoded, now, cfg.Session.CookieSecure))
 		}
 
 		allowRedirectFormAction(w, tx.RedirectURI)
@@ -360,6 +354,15 @@ func (renderer *Renderer) renderMCPConsent(w http.ResponseWriter, current provid
 		MCPResource:       tx.Resource,
 		MCPAuthorizeNonce: tx.Nonce,
 	})
+}
+
+func writeMCPAuthorizeCookie(w http.ResponseWriter, mcpCodec authsession.MCPAuthorizeCodec, tx provider.MCPAuthorizeTx, now time.Time, secure bool) bool {
+	encoded, err := mcpCodec.EncodeMCPAuthorizeTx(tx)
+	if err != nil || len(encoded) > authsession.MaxEncodedBytes {
+		return false
+	}
+	http.SetCookie(w, authsession.MCPAuthCookie(encoded, now, secure))
+	return true
 }
 
 func randomMCPToken() (string, error) {
