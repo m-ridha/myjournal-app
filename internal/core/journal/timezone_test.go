@@ -112,3 +112,14 @@ func TestMissingTimeZoneUsesUTC(t *testing.T) {
 		}
 	}
 }
+
+func TestParseTimeZone(t *testing.T) {
+	if got := ParseTimeZone("Asia/Jakarta"); got.String() != "Asia/Jakarta" {
+		t.Fatalf("got %s, want Asia/Jakarta", got)
+	}
+	for _, invalid := range []string{"", "Local", "Mars/Olympus", string(make([]byte, 129))} {
+		if got := ParseTimeZone(invalid); got != time.UTC {
+			t.Fatalf("ParseTimeZone(%q) = %v, want UTC", invalid, got)
+		}
+	}
+}

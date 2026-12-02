@@ -92,6 +92,7 @@ linters:
         driving-side:
           files:
             - "!**/*_test.go"
+            - "!**/internal/driver/mcp/**.go"
             - "**/internal/driver/**.go"
           list-mode: strict
           allow:
@@ -102,6 +103,20 @@ linters:
             - myjournal-app/assets
             - myjournal-app/internal/core
             - myjournal-app/internal/driver
+        driving-mcp:
+          files:
+            - "!**/*_test.go"
+            - "**/internal/driver/mcp/**.go"
+          list-mode: strict
+          allow:
+            - $gostd
+            - cloud.google.com/go/civil
+            - github.com/go-chi/chi/v5
+            - github.com/modelcontextprotocol/go-sdk/mcp
+            - golang.org/x/time/rate
+            - myjournal-app/internal/core
+            - myjournal-app/internal/driver/mcp
+            - myjournal-app/internal/driver/web/middleware
         driven-side:
           files:
             - "!**/*_test.go"

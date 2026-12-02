@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	provider "myjournal-app/internal/core/connection"
@@ -53,4 +54,59 @@ func TestReadMapsInjectedCodecFailureToAuthenticationRequired(t *testing.T) {
 	if !errors.Is(err, journal.ErrAuthRequired) {
 		t.Fatalf("error = %v, want authentication required", err)
 	}
+}
+
+func TestMCPAuthorizeCookieLifecycle(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	codec := session.NewCodec("synthetic-key")
+	tx := provider.MCPAuthorizeTx{
+		ClientID:      "client-1",
+		RedirectURI:   "https://client.example/callback",
+		State:         "state-1",
+		CodeChallenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+		Resource:      "https://myjournal.ink/mcp",
+		IssuedAt:      now,
+	}
+	encoded, err := codec.EncodeMCPAuthorizeTx(tx)
+	require.NoError(t, err)
+
+	cookie := MCPAuthCookie(encoded, now, true)
+	assert.Equal(t, MCPAuthCookieName, cookie.Name)
+	assert.Equal(t, "/", cookie.Path)
+	assert.True(t, cookie.HttpOnly)
+	assert.True(t, cookie.Secure)
+	assert.Equal(t, http.SameSiteLaxMode, cookie.SameSite)
+	assert.Equal(t, int(provider.LoginLifetime.Seconds()), cookie.MaxAge)
+	assert.True(t, cookie.Expires.Equal(now.Add(provider.LoginLifetime)))
+
+	req := httptest.NewRequest(http.MethodGet, "/oauth/authorize", nil)
+	_, present, err := ReadMCPAuthorizeTx(req, codec, now)
+	assert.False(t, present)
+	require.NoError(t, err)
+
+	req.AddCookie(cookie)
+	got, present, err := ReadMCPAuthorizeTx(req, codec, now)
+	assert.True(t, present)
+	require.NoError(t, err)
+	assert.Equal(t, tx, got)
+
+	_, present, err = ReadMCPAuthorizeTx(req, codec, now.Add(provider.LoginLifetime))
+	assert.True(t, present)
+	require.ErrorIs(t, err, journal.ErrAuthRequired)
+
+	_, present, err = ReadMCPAuthorizeTx(req, nil, now)
+	assert.True(t, present)
+	require.ErrorIs(t, err, journal.ErrAuthRequired)
+
+	rec := httptest.NewRecorder()
+	ClearMCPAuthorizeTx(rec, true)
+	cleared := rec.Result().Cookies()
+	require.Len(t, cleared, 1)
+	assert.Equal(t, MCPAuthCookieName, cleared[0].Name)
+	assert.Empty(t, cleared[0].Value)
+	assert.Equal(t, "/", cleared[0].Path)
+	assert.True(t, cleared[0].HttpOnly)
+	assert.True(t, cleared[0].Secure)
+	assert.Equal(t, http.SameSiteLaxMode, cleared[0].SameSite)
+	assert.Equal(t, -1, cleared[0].MaxAge)
 }

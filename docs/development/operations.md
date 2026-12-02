@@ -4,7 +4,9 @@ Use synthetic data for operational checks. Never record credentials, account cla
 
 ## Configuration
 
-[.env.example](../../.env.example) lists runtime settings. Local defaults: port 3030, APP_BASE_URL=http://localhost:3030, PROVIDERS=local, LOCAL_DATA_DIR=./.devdata, info logging and non-Secure HTTP cookies. Listener port and base URL are separate settings; keep them aligned. `make run` loads `.env`; direct go run does not.
+[.env.example](../../.env.example) lists runtime settings. Local defaults: port 3030, APP_BASE_URL=http://localhost:3030, PROVIDERS=local, LOCAL_DATA_DIR=./.devdata, info logging, non-Secure HTTP cookies and `PROXY_IP_SOURCE=none`. Listener port and base URL are separate settings; keep them aligned. `make run` loads `.env`; direct go run does not.
+
+`PROXY_IP_SOURCE` controls pre-auth caller IP extraction for `/oauth/*` rate limiting and is validated at startup. Allowed values are `none` (default locally, using `r.RemoteAddr` plus a global fallback limiter cap), `rightmost-xff` (uses the rightmost valid IP in `X-Forwarded-For`), or `header:CF-Connecting-IP`, `header:True-Client-IP`, and `header:X-Real-IP`. On Railway deployments behind Railway's direct edge proxy, set `PROXY_IP_SOURCE=rightmost-xff` in Railway's unmanaged environment variables so individual callers do not collapse into the proxy address.
 
 SESSION_KEY must encode 32 random bytes in base64. Keep it private and stable across restarts/rollback; rotating it invalidates existing encrypted sessions. Startup validates configuration before composing adapters. Never print `.env` or request decrypted Railway variables.
 
@@ -19,6 +21,8 @@ Railway serves certificates for configured custom domains. A www hostname needs 
 Google branding verification and application publication are complete: the OAuth consent screen shows "myjournal" with verified branding, and the publishing status is In Production (public). Keep the landing-page google-site-verification meta tag deployed, and keep public home/privacy/terms available and support@myjournal.ink deliverable. See [status](status.md).
 
 Request only openid, email, profile and drive.file. Do not broaden scope to discover manually created folders. With the application In Production, refresh tokens are not restricted by Testing mode's seven-day expiry, while the application maintains its fixed 30-day session cookie. Reconnection preserves text and account consistency across token refresh or expiry.
+
+Remote MCP access (`https://myjournal.ink/mcp`) adds no Google OAuth scopes and requires no second Google Console callback URI or OAuth re-verification: `/oauth/authorize` bridges through the existing `/api/v1/auth/google/callback` flow using the short-lived `mj_mcp_auth` return cookie, and `APP_BASE_URL` supplies the canonical issuer and `resource` URLs advertised by `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`.
 
 ## Railway releases
 
@@ -40,9 +44,9 @@ The Railway deployment message uses the release version; the source SHA remains 
 
 ## Verification and rollback
 
-After an authorized release, verify health, canonical origin, HTTPS/HSTS, Secure/HttpOnly/SameSite cookies and synthetic sign-in/save/read/trash. Confirm logs omit callback queries and content. Check reconnect and navigation without discarding drafts. Separate automated checks from human observations in [status](status.md).
+After an authorized release, verify health, canonical origin, HTTPS/HSTS, Secure/HttpOnly/SameSite cookies and synthetic sign-in/save/read/trash. When verifying MCP rollout, also check `/.well-known/oauth-protected-resource` metadata and unauthenticated `POST /mcp` (`401` with `WWW-Authenticate`). Confirm logs omit callback queries, tokens, codes, PKCE verifiers and content. Check reconnect and navigation without discarding drafts. Separate automated checks from human observations in [status](status.md).
 
-For rollback, use an authorized known-good release through the guarded release path, preserving production identity and SESSION_KEY. Inspect active deployments before retrying. Rollback does not revert Drive writes, restore trashed files or prove revision retention. Never manually apply an unrelated Railway plan as a bootstrap workaround.
+For rollback, use an authorized known-good release through the guarded release path, preserving production identity and SESSION_KEY. Inspect active deployments before retrying. Rollback does not revert Drive writes, restore trashed files or prove revision retention; rolling back to a pre-MCP release disables `/mcp` and `/oauth/*` routes cleanly without affecting Drive data or browser sessions. Never manually apply an unrelated Railway plan as a bootstrap workaround.
 
 ## Search visibility after an authorized release
 

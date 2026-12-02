@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 canary=
 # Dedicated nested packages keep probes acyclic and verify recursive matching.
-probe_dirs="internal/driven/cache/cachestore/architectureprobe internal/core/journal/architectureprobe internal/core/connection/architectureprobe internal/driver/web/architectureprobe internal/driven/provider/local/architectureprobe internal/driven/cache/local/lru/architectureprobe internal/config/architectureprobe"
+probe_dirs="internal/driven/cache/cachestore/architectureprobe internal/core/journal/architectureprobe internal/core/connection/architectureprobe internal/driver/web/architectureprobe internal/driver/mcp/architectureprobe internal/driven/provider/local/architectureprobe internal/driven/cache/local/lru/architectureprobe internal/config/architectureprobe"
 created_dirs=
 cleanup() {
   if [ -n "$canary" ]; then rm -f "$canary"; fi
@@ -71,4 +71,10 @@ internal/driver/web/handler/architecture_canary.go handler myjournal-app/interna
 internal/driver/web/architectureprobe/architecture_canary.go architectureprobe myjournal-app/internal/driven/session
 internal/core/connection/architectureprobe/architecture_canary.go architectureprobe github.com/stretchr/testify/assert
 internal/core/connection/architectureprobe/architecture_canary_test.go architectureprobe myjournal-app/internal/driven/session
+internal/driver/web/architecture_canary.go web github.com/modelcontextprotocol/go-sdk/mcp
+internal/driver/web/architecture_canary.go web golang.org/x/time/rate
+internal/driver/mcp/architecture_canary.go mcp myjournal-app/internal/driven/provider/local
+internal/driver/mcp/architecture_canary.go mcp myjournal-app/internal/config
+internal/driver/mcp/architectureprobe/architecture_canary.go architectureprobe myjournal-app/internal/driven/session
+internal/driver/mcp/architectureprobe/architecture_canary.go architectureprobe myjournal-app/internal/config
 CASES

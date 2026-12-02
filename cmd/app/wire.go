@@ -27,6 +27,7 @@ import (
 	googleProvider "myjournal-app/internal/driven/provider/google"
 	localProvider "myjournal-app/internal/driven/provider/local"
 	"myjournal-app/internal/driven/session"
+	"myjournal-app/internal/driver/mcp"
 	"myjournal-app/internal/driver/web"
 	"myjournal-app/internal/driver/web/authsession"
 	webHandler "myjournal-app/internal/driver/web/handler"
@@ -47,13 +48,22 @@ func BuildApp(cfg config.Config) (*App, func(), error) {
 		newClock,
 		newJournalCache,
 		newServiceFactory,
-		web.NewRouter,
+		newMCPServiceFactory,
 		newRenderer,
 		newWebOptions,
+		newMCPOptions,
 		newConnectionService,
 		newSessionCodec,
+		newReplayStore,
+		newIPLimiter,
+		mcp.NewUserLimiter,
+		mcp.NewProviderValidator,
+		newTopHandler,
 		wire.Bind(new(provider.Catalog), new(*provider.Registry)),
 		wire.Bind(new(webHandler.ConnectionService), new(*provider.Service)),
+		wire.Bind(new(mcp.Codec), new(*session.Codec)),
+		wire.Bind(new(mcp.ProviderValidator), new(*mcp.RegistryValidator)),
+		wire.Bind(new(mcp.ReplayStore), new(*mcp.MemoryReplayStore)),
 		newHTTPServer,
 		newApp,
 	))
@@ -79,19 +89,29 @@ func newJournalCache() (*cachestore.Cache, func(), error) {
 
 func newServiceFactory(registry *provider.Registry, cache *cachestore.Cache, clk journal.Clock) webHandler.ServiceFactory {
 	return func(ctx context.Context, current provider.Session) (webHandler.JournalService, error) {
-		p, ok := registry.Get(current.ProviderID)
-		if !ok {
-			return nil, fmt.Errorf("session provider is not configured")
-		}
-		store, err := p.Store(ctx, current.Connection)
-		if err != nil {
-			return nil, err
-		}
-		// The decorator checks the requesting store's authorization before sharing data.
-		return journal.NewService(cache.WrapWithFactory(current.ProviderID+":"+current.AccountID, store, func(ctx context.Context) (journal.Store, error) {
-			return p.Store(ctx, current.Connection)
-		}), clk), nil
+		return buildJournalService(ctx, registry, cache, clk, current)
 	}
+}
+
+func newMCPServiceFactory(registry *provider.Registry, cache *cachestore.Cache, clk journal.Clock) mcp.ServiceFactory {
+	return func(ctx context.Context, current provider.Session) (mcp.JournalService, error) {
+		return buildJournalService(ctx, registry, cache, clk, current)
+	}
+}
+
+func buildJournalService(ctx context.Context, registry *provider.Registry, cache *cachestore.Cache, clk journal.Clock, current provider.Session) (*journal.Service, error) {
+	p, ok := registry.Get(current.ProviderID)
+	if !ok {
+		return nil, fmt.Errorf("session provider is not configured")
+	}
+	store, err := p.Store(ctx, current.Connection)
+	if err != nil {
+		return nil, err
+	}
+	// The decorator checks the requesting store's authorization before sharing data.
+	return journal.NewService(cache.WrapWithFactory(current.ProviderID+":"+current.AccountID, store, func(ctx context.Context) (journal.Store, error) {
+		return p.Store(ctx, current.Connection)
+	}), clk), nil
 }
 
 func newLogger(cfg config.Config) *slog.Logger {
@@ -204,12 +224,57 @@ func newConnectionService(registry *provider.Registry, clk journal.Clock) *provi
 }
 func newWebOptions(cfg config.Config, codec *session.Codec) web.Options {
 	origin, _ := url.Parse(cfg.BaseURL)
-	return web.Options{BaseURL: cfg.BaseURL, Session: webHandler.Options{Codec: codec, CookieSecure: cfg.CookieSecure}, HTTPS: origin != nil && origin.Scheme == "https"}
+	return web.Options{
+		BaseURL:           cfg.BaseURL,
+		Session:           webHandler.Options{Codec: codec, MCPAuthorizeCodec: codec, CookieSecure: cfg.CookieSecure},
+		MCPAuthorizeCodec: codec,
+		HTTPS:             origin != nil && origin.Scheme == "https",
+	}
+}
+
+func newMCPOptions(cfg config.Config) mcp.Options {
+	origin, _ := url.Parse(cfg.BaseURL)
+	return mcp.Options{
+		BaseURL: cfg.BaseURL,
+		HTTPS:   origin != nil && origin.Scheme == "https",
+		Version: version,
+	}
+}
+
+func newReplayStore() *mcp.MemoryReplayStore {
+	return mcp.NewReplayStore()
+}
+
+func newIPLimiter(cfg config.Config, clk journal.Clock) (*mcp.IPLimiter, error) {
+	return mcp.NewIPLimiter(cfg.ProxyIPSource, clk)
+}
+
+func newTopHandler(
+	webCfg web.Options,
+	mcpCfg mcp.Options,
+	registry provider.Catalog,
+	clk journal.Clock,
+	webFactory webHandler.ServiceFactory,
+	mcpFactory mcp.ServiceFactory,
+	renderer *web.Renderer,
+	connections webHandler.ConnectionService,
+	codec mcp.Codec,
+	validator mcp.ProviderValidator,
+	replay mcp.ReplayStore,
+	ipLimiter *mcp.IPLimiter,
+	userLimiter *mcp.UserLimiter,
+) http.Handler {
+	webHandler := web.NewRouter(webCfg, registry, clk, webFactory, renderer, connections)
+	return mcp.NewRouter(mcpCfg, codec, registry, mcpFactory, validator, replay, ipLimiter, userLimiter, clk, webHandler)
 }
 
 var (
-	_ authsession.Codec            = (*session.Codec)(nil)
-	_ webHandler.ConnectionService = (*provider.Service)(nil)
+	_ authsession.Codec             = (*session.Codec)(nil)
+	_ authsession.MCPAuthorizeCodec = (*session.Codec)(nil)
+	_ webHandler.ConnectionService  = (*provider.Service)(nil)
+	_ mcp.Codec                     = (*session.Codec)(nil)
+	_ mcp.ProviderValidator         = (*mcp.RegistryValidator)(nil)
+	_ mcp.ReplayStore               = (*mcp.MemoryReplayStore)(nil)
 )
 
 func newSessionCodec(cfg config.Config) *session.Codec { return session.NewCodec(cfg.SessionKey) }

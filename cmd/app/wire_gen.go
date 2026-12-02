@@ -21,6 +21,7 @@ import (
 	"myjournal-app/internal/driven/provider/google"
 	"myjournal-app/internal/driven/provider/local"
 	"myjournal-app/internal/driven/session"
+	"myjournal-app/internal/driver/mcp"
 	"myjournal-app/internal/driver/web"
 	"myjournal-app/internal/driver/web/authsession"
 	"myjournal-app/internal/driver/web/handler"
@@ -47,19 +48,29 @@ func BuildApp(cfg config.Config) (*App, func(), error) {
 	}
 	codec := newSessionCodec(cfg)
 	options := newWebOptions(cfg, codec)
+	mcpOptions := newMCPOptions(cfg)
 	clock := newClock()
 	cache, cleanup, err := newJournalCache()
 	if err != nil {
 		return nil, nil, err
 	}
 	serviceFactory := newServiceFactory(registry, cache, clock)
+	mcpServiceFactory := newMCPServiceFactory(registry, cache, clock)
 	renderer, err := newRenderer()
 	if err != nil {
 		cleanup()
 		return nil, nil, err
 	}
 	service := newConnectionService(registry, clock)
-	handler := web.NewRouter(options, registry, clock, serviceFactory, renderer, service)
+	registryValidator := mcp.NewProviderValidator(registry)
+	memoryReplayStore := newReplayStore()
+	ipLimiter, err := newIPLimiter(cfg, clock)
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	userLimiter := mcp.NewUserLimiter(clock)
+	handler := newTopHandler(options, mcpOptions, registry, clock, serviceFactory, mcpServiceFactory, renderer, service, codec, registryValidator, memoryReplayStore, ipLimiter, userLimiter)
 	server := newHTTPServer(cfg, handler)
 	app := newApp(logger, registry, server)
 	return app, func() {
@@ -96,19 +107,29 @@ func newJournalCache() (*cachestore.Cache, func(), error) {
 
 func newServiceFactory(registry *connection.Registry, cache *cachestore.Cache, clk journal.Clock) handler.ServiceFactory {
 	return func(ctx context.Context, current connection.Session) (handler.JournalService, error) {
-		p, ok := registry.Get(current.ProviderID)
-		if !ok {
-			return nil, fmt.Errorf("session provider is not configured")
-		}
-		store, err := p.Store(ctx, current.Connection)
-		if err != nil {
-			return nil, err
-		}
-
-		return journal.NewService(cache.WrapWithFactory(current.ProviderID+":"+current.AccountID, store, func(ctx context.Context) (journal.Store, error) {
-			return p.Store(ctx, current.Connection)
-		}), clk), nil
+		return buildJournalService(ctx, registry, cache, clk, current)
 	}
+}
+
+func newMCPServiceFactory(registry *connection.Registry, cache *cachestore.Cache, clk journal.Clock) mcp.ServiceFactory {
+	return func(ctx context.Context, current connection.Session) (mcp.JournalService, error) {
+		return buildJournalService(ctx, registry, cache, clk, current)
+	}
+}
+
+func buildJournalService(ctx context.Context, registry *connection.Registry, cache *cachestore.Cache, clk journal.Clock, current connection.Session) (*journal.Service, error) {
+	p, ok := registry.Get(current.ProviderID)
+	if !ok {
+		return nil, fmt.Errorf("session provider is not configured")
+	}
+	store, err := p.Store(ctx, current.Connection)
+	if err != nil {
+		return nil, err
+	}
+
+	return journal.NewService(cache.WrapWithFactory(current.ProviderID+":"+current.AccountID, store, func(ctx context.Context) (journal.Store, error) {
+		return p.Store(ctx, current.Connection)
+	}), clk), nil
 }
 
 func newLogger(cfg config.Config) *slog.Logger {
@@ -221,12 +242,57 @@ func newConnectionService(registry *connection.Registry, clk journal.Clock) *con
 
 func newWebOptions(cfg config.Config, codec *session.Codec) web.Options {
 	origin, _ := url.Parse(cfg.BaseURL)
-	return web.Options{BaseURL: cfg.BaseURL, Session: handler.Options{Codec: codec, CookieSecure: cfg.CookieSecure}, HTTPS: origin != nil && origin.Scheme == "https"}
+	return web.Options{
+		BaseURL:           cfg.BaseURL,
+		Session:           handler.Options{Codec: codec, MCPAuthorizeCodec: codec, CookieSecure: cfg.CookieSecure},
+		MCPAuthorizeCodec: codec,
+		HTTPS:             origin != nil && origin.Scheme == "https",
+	}
+}
+
+func newMCPOptions(cfg config.Config) mcp.Options {
+	origin, _ := url.Parse(cfg.BaseURL)
+	return mcp.Options{
+		BaseURL: cfg.BaseURL,
+		HTTPS:   origin != nil && origin.Scheme == "https",
+		Version: version,
+	}
+}
+
+func newReplayStore() *mcp.MemoryReplayStore {
+	return mcp.NewReplayStore()
+}
+
+func newIPLimiter(cfg config.Config, clk journal.Clock) (*mcp.IPLimiter, error) {
+	return mcp.NewIPLimiter(cfg.ProxyIPSource, clk)
+}
+
+func newTopHandler(
+	webCfg web.Options,
+	mcpCfg mcp.Options,
+	registry connection.Catalog,
+	clk journal.Clock,
+	webFactory handler.ServiceFactory,
+	mcpFactory mcp.ServiceFactory,
+	renderer *web.Renderer,
+	connections handler.ConnectionService,
+	codec mcp.Codec,
+	validator mcp.ProviderValidator,
+	replay mcp.ReplayStore,
+	ipLimiter *mcp.IPLimiter,
+	userLimiter *mcp.UserLimiter,
+) http.Handler {
+	webHandler := web.NewRouter(webCfg, registry, clk, webFactory, renderer, connections)
+	return mcp.NewRouter(mcpCfg, codec, registry, mcpFactory, validator, replay, ipLimiter, userLimiter, clk, webHandler)
 }
 
 var (
-	_ authsession.Codec         = (*session.Codec)(nil)
-	_ handler.ConnectionService = (*connection.Service)(nil)
+	_ authsession.Codec             = (*session.Codec)(nil)
+	_ authsession.MCPAuthorizeCodec = (*session.Codec)(nil)
+	_ handler.ConnectionService     = (*connection.Service)(nil)
+	_ mcp.Codec                     = (*session.Codec)(nil)
+	_ mcp.ProviderValidator         = (*mcp.RegistryValidator)(nil)
+	_ mcp.ReplayStore               = (*mcp.MemoryReplayStore)(nil)
 )
 
 func newSessionCodec(cfg config.Config) *session.Codec { return session.NewCodec(cfg.SessionKey) }

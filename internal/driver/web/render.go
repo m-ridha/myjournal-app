@@ -93,6 +93,10 @@ type pageData struct {
 	FolderName         string
 	FolderURL          string
 	FolderUnavailable  bool
+	MCPClientName      string
+	MCPRedirectHost    string
+	MCPResource        string
+	MCPError           bool
 	Locale             string
 	Messages           string
 }

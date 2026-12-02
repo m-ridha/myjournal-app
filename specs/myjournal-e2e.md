@@ -117,3 +117,16 @@
 Close the scenario page and require a fresh absent read in teardown, including after failure; delete any present fixture only with a 204 acknowledgement. The independent API context retains authentication through the UI logout. A forcefully interrupted process may skip teardown; the next run still resets its fixed synthetic date before relying on emptiness. Unexpected cleanup statuses fail the check. Keep the confirmed UI trash step as separate journey coverage.
 
 Synthetic 401/503 responses and browser-storage failures exercise the production DOM and scripts; they do not establish real Google expiry/reconnection behavior. Conflicts, successful saves, trash and logout use the isolated local provider. Existing JavaScript suites retain the detailed concurrency, account isolation and ambiguous-acknowledgement checks. Screenshots are review evidence rather than pixel-diff or accessibility certification.
+
+## 8. Remote MCP OAuth 2.1 authorization
+
+### 8.1 Client registers, user signs in and approves consent, and MCP tools round-trip
+
+**Spec:** `tests/e2e/mcp-oauth.spec.ts` (isolated fixture dates `2002-05-03` through `2002-05-05` per engine)
+
+**Steps:**
+
+1. Register a dynamic MCP client via `POST /oauth/register` with a synthetic loopback `redirect_uri` and `token_endpoint_auth_method: "none"`.
+2. Navigate to `/oauth/authorize` with `response_type=code`, `code_challenge_method=S256`, `state`, and `resource` targeting `/mcp`; verify the sign-in prompt renders with local sign-in available.
+3. Click the localized local-development sign-in action and verify sign-in redirects back to `/oauth/authorize` showing the client name, redirect host, and consent Approve/Deny actions.
+4. Click Approve, capture the synthetic loopback redirect carrying `code` and matching `state`, exchange it with `code_verifier` at `POST /oauth/token`, and call `save_entry` (without `base_version`), `get_entry`, and `delete_entry` on `/mcp` using the issued Bearer token.
