@@ -101,17 +101,36 @@ func NewRefreshTrackerWithLimit(maxEntries int) *MemoryRefreshTracker {
 	}
 }
 
+// CheckReplay detects and revokes replayed or already-revoked refresh families without
+// consuming an unused generation so transient provider outages do not burn valid tokens.
+func (t *MemoryRefreshTracker) CheckReplay(familyID string, generation int, now time.Time) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	purgeExpiredFamilies(t.families, now)
+
+	if familyID == "" || generation < 1 {
+		return ErrRefreshTokenReplayed
+	}
+
+	if existing, exists := t.families[familyID]; exists {
+		if existing.revoked || generation <= existing.highestUsed {
+			existing.revoked = true
+			t.families[familyID] = existing
+			return ErrRefreshTokenReplayed
+		}
+	}
+
+	return nil
+}
+
 // Use validates generation progression for familyID, revoking the family on replay and
 // failing closed with ErrReplayCapacity when full after purging expired families.
 func (t *MemoryRefreshTracker) Use(familyID string, generation int, expiresAt time.Time, now time.Time) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	for key, entry := range t.families {
-		if !entry.expiresAt.After(now) {
-			delete(t.families, key)
-		}
-	}
+	purgeExpiredFamilies(t.families, now)
 
 	if familyID == "" || generation < 1 || !expiresAt.After(now) {
 		return ErrRefreshTokenReplayed
@@ -139,4 +158,12 @@ func (t *MemoryRefreshTracker) Use(familyID string, generation int, expiresAt ti
 		expiresAt:   expiresAt,
 	}
 	return nil
+}
+
+func purgeExpiredFamilies(families map[string]refreshFamilyState, now time.Time) {
+	for key, entry := range families {
+		if !entry.expiresAt.After(now) {
+			delete(families, key)
+		}
+	}
 }

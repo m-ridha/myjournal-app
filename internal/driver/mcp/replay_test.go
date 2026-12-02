@@ -91,4 +91,39 @@ func TestMemoryRefreshTrackerRotationReplayRevocationAndCapacity(t *testing.T) {
 	require.ErrorIs(t, bounded.Use("cap-2", 1, exp, now.Add(5*time.Second)), ErrReplayCapacity)
 	// Expired family is purged so new family fits.
 	require.NoError(t, bounded.Use("cap-2", 1, exp, now.Add(10*time.Second)))
+
+	// CheckReplay leaves unused generations unconsumed and revokes replayed generations.
+	require.NoError(t, bounded.CheckReplay("cap-2", 2, now.Add(11*time.Second)))
+	require.NoError(t, bounded.Use("cap-2", 2, exp, now.Add(12*time.Second)))
+	require.ErrorIs(t, bounded.CheckReplay("cap-2", 1, now.Add(13*time.Second)), ErrRefreshTokenReplayed)
+	require.ErrorIs(t, bounded.Use("cap-2", 3, exp, now.Add(14*time.Second)), ErrRefreshTokenReplayed)
+}
+
+func TestMemoryRefreshTrackerConcurrentSameGenerationRevokesFamily(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	tracker := NewRefreshTracker()
+	exp := now.Add(time.Hour)
+
+	const workers = 32
+	var successes atomic.Int32
+	var replayed atomic.Int32
+	var wg sync.WaitGroup
+	wg.Add(workers)
+
+	for range workers {
+		go func() {
+			defer wg.Done()
+			switch tracker.Use("fam-concurrent", 1, exp, now) {
+			case nil:
+				successes.Add(1)
+			case ErrRefreshTokenReplayed:
+				replayed.Add(1)
+			}
+		}()
+	}
+
+	wg.Wait()
+	assert.Equal(t, int32(1), successes.Load())
+	assert.Equal(t, int32(workers-1), replayed.Load())
+	require.ErrorIs(t, tracker.Use("fam-concurrent", 2, exp, now.Add(time.Second)), ErrRefreshTokenReplayed)
 }

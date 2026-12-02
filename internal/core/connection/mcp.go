@@ -61,6 +61,7 @@ type MCPAuthorizeTx struct {
 	CodeChallenge string    `json:"h"`
 	Resource      string    `json:"a"`
 	Nonce         string    `json:"x"`
+	AccountScope  string    `json:"k,omitempty"`
 	IssuedAt      time.Time `json:"i"`
 }
 

@@ -490,3 +490,85 @@ func TestOAuthRefreshTokenReplayRevokesFamily(t *testing.T) {
 	require.NoError(t, json.Unmarshal(revokedRes.Body.Bytes(), &revokedErr))
 	assert.Equal(t, "invalid_grant", revokedErr.Error)
 }
+
+func TestOAuthRefreshReplayDuringProviderOutageStillRevokesFamily(t *testing.T) {
+	baseNow := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	clk := &testutil.StubClock{Time: baseNow}
+	codec := session.NewCodec("0123456789abcdef0123456789abcdef")
+	replay := NewReplayStore()
+	tracker := NewRefreshTracker()
+	registry := connection.NewRegistry(local.New(testutil.LocalBaseURL, t.TempDir()))
+	validator := NewProviderValidator(registry)
+	h := NewOAuthHandler(testutil.LocalBaseURL, codec, replay, tracker, validator, clk)
+
+	clientID, err := codec.EncodeMCPClient(connection.MCPClient{
+		ClientName:   "Codex",
+		RedirectURIs: []string{"http://localhost:8080/cb"},
+		IssuedAt:     baseNow,
+	})
+	require.NoError(t, err)
+
+	sess := connection.Session{
+		Connection: connection.Connection{
+			ProviderID:   connection.LocalID,
+			AccountID:    "dev",
+			AccountEmail: "dev@localhost",
+			Credentials:  "local-dev-user",
+		},
+		IssuedAt: baseNow,
+	}
+
+	gen1, err := codec.EncodeMCPRefreshToken(connection.MCPRefreshToken{
+		Session:    sess,
+		ClientID:   clientID,
+		Resource:   testutil.LocalBaseURL + "/mcp",
+		FamilyID:   "fam-outage",
+		Generation: 1,
+	})
+	require.NoError(t, err)
+	gen2, err := codec.EncodeMCPRefreshToken(connection.MCPRefreshToken{
+		Session:    sess,
+		ClientID:   clientID,
+		Resource:   testutil.LocalBaseURL + "/mcp",
+		FamilyID:   "fam-outage",
+		Generation: 2,
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, tracker.Use("fam-outage", 1, connection.BoundRefreshExpiry(baseNow), baseNow))
+
+	// Unused generation 2 during a provider outage returns 503 without burning generation 2.
+	expiredCtx, cancel := context.WithDeadline(context.Background(), baseNow.Add(-time.Second))
+	defer cancel()
+	outageGen2Req := httptest.NewRequest(http.MethodPost, "/oauth/token", strings.NewReader(url.Values{
+		"grant_type":    {"refresh_token"},
+		"refresh_token": {gen2},
+		"client_id":     {clientID},
+	}.Encode())).WithContext(expiredCtx)
+	outageGen2Req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	outageGen2Res := httptest.NewRecorder()
+	h.ExchangeToken(outageGen2Res, outageGen2Req)
+	assert.Equal(t, http.StatusServiceUnavailable, outageGen2Res.Code)
+
+	// Replaying superseded generation 1 during the outage still detects replay and revokes the family.
+	outageGen1Req := httptest.NewRequest(http.MethodPost, "/oauth/token", strings.NewReader(url.Values{
+		"grant_type":    {"refresh_token"},
+		"refresh_token": {gen1},
+		"client_id":     {clientID},
+	}.Encode())).WithContext(expiredCtx)
+	outageGen1Req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	outageGen1Res := httptest.NewRecorder()
+	h.ExchangeToken(outageGen1Res, outageGen1Req)
+	assert.Equal(t, http.StatusBadRequest, outageGen1Res.Code)
+
+	// Once the provider recovers, generation 2 is rejected because the family was revoked.
+	recoveredReq := httptest.NewRequest(http.MethodPost, "/oauth/token", strings.NewReader(url.Values{
+		"grant_type":    {"refresh_token"},
+		"refresh_token": {gen2},
+		"client_id":     {clientID},
+	}.Encode()))
+	recoveredReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	recoveredRes := httptest.NewRecorder()
+	h.ExchangeToken(recoveredRes, recoveredReq)
+	assert.Equal(t, http.StatusBadRequest, recoveredRes.Code)
+}

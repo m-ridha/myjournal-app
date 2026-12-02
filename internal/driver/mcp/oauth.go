@@ -326,6 +326,11 @@ func (h *OAuthHandler) exchangeRefreshToken(w http.ResponseWriter, ctx context.C
 		return
 	}
 
+	if err := h.refreshTracker.CheckReplay(refresh.FamilyID, refresh.Generation, now); err != nil {
+		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "refresh token already used or revoked")
+		return
+	}
+
 	if err := h.validator.ValidateRefreshGrant(ctx, refresh.Session); err != nil {
 		if errors.Is(err, journal.ErrUnavailable) || errors.Is(err, context.DeadlineExceeded) {
 			writeOAuthError(w, http.StatusServiceUnavailable, "temporarily_unavailable", "provider temporarily unavailable")

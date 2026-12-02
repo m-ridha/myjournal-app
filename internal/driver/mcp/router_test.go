@@ -115,18 +115,26 @@ func TestNewRouterRoutingSecurityAndDelegation(t *testing.T) {
 	assert.Equal(t, http.StatusMethodNotAllowed, mcpGetRes.Code)
 	assert.Equal(t, http.MethodPost, mcpGetRes.Header().Get("Allow"))
 
-	// Method mismatch on /oauth/* and /.well-known/* returns 405 with populated Allow headers.
+	// Method mismatch on /oauth/* and /.well-known/* returns 405 with populated Allow headers and machine middleware.
 	tokenGet := httptest.NewRequest(http.MethodGet, "/oauth/token", nil)
 	tokenGetRes := httptest.NewRecorder()
 	router.ServeHTTP(tokenGetRes, tokenGet)
 	assert.Equal(t, http.StatusMethodNotAllowed, tokenGetRes.Code)
 	assert.Equal(t, []string{http.MethodPost}, tokenGetRes.Header().Values("Allow"))
+	assert.Equal(t, "no-store", tokenGetRes.Header().Get("Cache-Control"))
+	assert.Equal(t, "noindex", tokenGetRes.Header().Get("X-Robots-Tag"))
+	assert.Equal(t, "nosniff", tokenGetRes.Header().Get("X-Content-Type-Options"))
+	assert.Equal(t, "max-age=31536000", tokenGetRes.Header().Get("Strict-Transport-Security"))
 
 	metaPost := httptest.NewRequest(http.MethodPost, "/.well-known/oauth-authorization-server", nil)
 	metaPostRes := httptest.NewRecorder()
 	router.ServeHTTP(metaPostRes, metaPost)
 	assert.Equal(t, http.StatusMethodNotAllowed, metaPostRes.Code)
 	assert.Contains(t, metaPostRes.Header().Values("Allow"), http.MethodGet)
+	assert.Equal(t, "no-store", metaPostRes.Header().Get("Cache-Control"))
+	assert.Equal(t, "noindex", metaPostRes.Header().Get("X-Robots-Tag"))
+	assert.Equal(t, "nosniff", metaPostRes.Header().Get("X-Content-Type-Options"))
+	assert.Equal(t, "max-age=31536000", metaPostRes.Header().Get("Strict-Transport-Security"))
 
 	assert.Contains(t, webPaths, "GET /help")
 	assert.Contains(t, webPaths, "GET /oauth/authorize")

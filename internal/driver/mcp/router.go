@@ -48,7 +48,7 @@ func NewRouter(
 			machine.Get("/oauth-protected-resource/mcp", oauthHandler.ProtectedResourceMetadata)
 			machine.Get("/oauth-authorization-server", oauthHandler.AuthorizationServerMetadata)
 		})
-		wk.MethodNotAllowed(methodNotAllowedHandler(r))
+		wk.MethodNotAllowed(machineMethodNotAllowedHandler(r, cfg.HTTPS))
 		wk.NotFound(delegateHandler(webHandler))
 	})
 
@@ -66,7 +66,7 @@ func NewRouter(
 			machine.Post("/register", oauthHandler.RegisterClient)
 			machine.Post("/token", oauthHandler.ExchangeToken)
 		})
-		oa.MethodNotAllowed(methodNotAllowedHandler(r))
+		oa.MethodNotAllowed(machineMethodNotAllowedHandler(r, cfg.HTTPS))
 		oa.NotFound(delegateHandler(webHandler))
 	})
 
@@ -100,6 +100,13 @@ func noindexHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Robots-Tag", "noindex")
 		next.ServeHTTP(w, r)
 	})
+}
+
+func machineMethodNotAllowedHandler(root chi.Router, https bool) http.HandlerFunc {
+	sub := chi.NewRouter()
+	applyMCPMiddleware(sub, https)
+	sub.Handle("/*", methodNotAllowedHandler(root))
+	return sub.ServeHTTP
 }
 
 func methodNotAllowedHandler(router chi.Router) http.HandlerFunc {

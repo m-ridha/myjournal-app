@@ -362,12 +362,17 @@ func TestMCPAuthorizeApproveAndDenyFlows(t *testing.T) {
 		})
 		require.LessOrEqual(t, len(maxClientID), provider.MaxMCPClientIDBytes)
 
-		maxState := strings.Repeat("s", maxMCPStateBytes)
-		maxGet := httptest.NewRequest(http.MethodGet, testMCPAuthorizeURL(maxClientID, longRedirect, maxState, testMCPCodeChallenge, "https://myjournal.ink/mcp"), nil)
-		addLocalSessionCookie(t, maxGet, cfg.SessionKey, now)
-		maxRes := httptest.NewRecorder()
-		router.ServeHTTP(maxRes, maxGet)
-		assert.Equal(t, http.StatusOK, maxRes.Code)
+		for _, state := range []string{
+			strings.Repeat("s", maxMCPStateBytes),
+			strings.Repeat("&", maxMCPStateBytes),
+			strings.Repeat("\"", maxMCPStateBytes),
+		} {
+			maxGet := httptest.NewRequest(http.MethodGet, testMCPAuthorizeURL(maxClientID, longRedirect, state, testMCPCodeChallenge, "https://myjournal.ink/mcp"), nil)
+			addLocalSessionCookie(t, maxGet, cfg.SessionKey, now)
+			maxRes := httptest.NewRecorder()
+			router.ServeHTTP(maxRes, maxGet)
+			assert.Equal(t, http.StatusOK, maxRes.Code)
+		}
 	})
 
 	t.Run("post without pending cookie fails without redirect", func(t *testing.T) {
@@ -381,6 +386,95 @@ func TestMCPAuthorizeApproveAndDenyFlows(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, postRes.Code)
 		assert.Empty(t, postRes.Header().Get("Location"))
 	})
+}
+
+func TestMCPAuthorizeAccountSwitchRequiresFreshConsent(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	cfg := config.Config{BaseURL: "https://myjournal.ink", SessionKey: "0123456789abcdef0123456789abcdef", CookieSecure: true}
+	googleProv := googleProvider.New(googleProvider.Config{ClientID: "cid", ClientSecret: "csec", BaseURL: cfg.BaseURL})
+	router := newTestRouter(cfg, provider.NewRegistry(localProvider.New(cfg.BaseURL, ""), googleProv), testutil.StubClock{Time: now}, nil)
+	codec := session.NewCodec(cfg.SessionKey)
+
+	clientID := testMCPClientID(t, cfg.SessionKey, provider.MCPClient{
+		ClientName:   "Switch Agent",
+		RedirectURIs: []string{testMCPRedirectURI},
+		IssuedAt:     now,
+	})
+
+	getReq := httptest.NewRequest(http.MethodGet, testMCPAuthorizeURL(clientID, testMCPRedirectURI, "state-switch", testMCPCodeChallenge, "https://myjournal.ink/mcp"), nil)
+	addLocalSessionCookie(t, getReq, cfg.SessionKey, now)
+	getRes := httptest.NewRecorder()
+	router.ServeHTTP(getRes, getReq)
+	require.Equal(t, http.StatusOK, getRes.Code)
+
+	var cookieA *http.Cookie
+	for _, c := range getRes.Result().Cookies() {
+		if c.Name == authsession.MCPAuthCookieName {
+			cookieA = c
+		}
+	}
+	require.NotNil(t, cookieA)
+	nonceA := extractMCPFormTx(t, getRes.Body.String())
+
+	// User switches session to a different account in another tab.
+	googleSessionVal, err := codec.Encode(provider.Session{
+		Connection: provider.Connection{
+			ProviderID:   provider.GoogleID,
+			AccountID:    "google-sub-b",
+			AccountEmail: "other@example.com",
+			Credentials:  "tok-b",
+		},
+		IssuedAt: now,
+	})
+	require.NoError(t, err)
+	sessionCookieB := authsession.Cookie(googleSessionVal, now.Add(provider.Lifetime), true)
+
+	// Submitting the stale consent page under the new account fails with 400 and no code redirect.
+	staleApprove := httptest.NewRequest(http.MethodPost, "https://myjournal.ink/oauth/authorize", strings.NewReader(url.Values{"action": {"approve"}, "tx": {nonceA}}.Encode()))
+	staleApprove.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	staleApprove.Header.Set("Origin", "https://myjournal.ink")
+	staleApprove.AddCookie(cookieA)
+	staleApprove.AddCookie(sessionCookieB)
+	staleRes := httptest.NewRecorder()
+	router.ServeHTTP(staleRes, staleApprove)
+	assert.Equal(t, http.StatusBadRequest, staleRes.Code)
+	assert.Empty(t, staleRes.Header().Get("Location"))
+
+	// Resuming GET /oauth/authorize re-renders consent for account B with a rotated nonce.
+	refreshGet := httptest.NewRequest(http.MethodGet, "/oauth/authorize", nil)
+	refreshGet.AddCookie(cookieA)
+	refreshGet.AddCookie(sessionCookieB)
+	refreshRes := httptest.NewRecorder()
+	router.ServeHTTP(refreshRes, refreshGet)
+	require.Equal(t, http.StatusOK, refreshRes.Code)
+	assert.Contains(t, refreshRes.Body.String(), "other@example.com")
+
+	var cookieB *http.Cookie
+	for _, c := range refreshRes.Result().Cookies() {
+		if c.Name == authsession.MCPAuthCookieName {
+			cookieB = c
+		}
+	}
+	require.NotNil(t, cookieB)
+	nonceB := extractMCPFormTx(t, refreshRes.Body.String())
+	assert.NotEqual(t, nonceA, nonceB)
+
+	// Submitting the fresh consent form under account B issues a code bound to google-sub-b.
+	freshApprove := httptest.NewRequest(http.MethodPost, "https://myjournal.ink/oauth/authorize", strings.NewReader(url.Values{"action": {"approve"}, "tx": {nonceB}}.Encode()))
+	freshApprove.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	freshApprove.Header.Set("Origin", "https://myjournal.ink")
+	freshApprove.AddCookie(cookieB)
+	freshApprove.AddCookie(sessionCookieB)
+	freshRes := httptest.NewRecorder()
+	router.ServeHTTP(freshRes, freshApprove)
+	require.Equal(t, http.StatusFound, freshRes.Code)
+
+	loc, err := url.Parse(freshRes.Header().Get("Location"))
+	require.NoError(t, err)
+	code, err := codec.DecodeMCPAuthCode(loc.Query().Get("code"))
+	require.NoError(t, err)
+	assert.Equal(t, provider.GoogleID, code.Session.ProviderID)
+	assert.Equal(t, "google-sub-b", code.Session.AccountID)
 }
 
 func TestMCPAuthorizeLocalizationAndLanguageReturn(t *testing.T) {

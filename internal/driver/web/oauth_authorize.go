@@ -21,7 +21,7 @@ import (
 
 const (
 	maxMCPAuthorizeQueryBytes = 8192
-	maxMCPStateBytes          = 512
+	maxMCPStateBytes          = 256
 	maxMCPResourceBytes       = 512
 	maxMCPActionBodyBytes     = 4096
 )
@@ -47,19 +47,37 @@ func registerMCPAuthorizeRoutes(r chi.Router, cfg Options, mcpCodec authsession.
 			return
 		}
 
-		if fromQuery {
+		current, sessionErr := currentSession(req, cfg.Session.Codec, registry, now)
+		if sessionErr != nil {
+			if fromQuery {
+				encoded, encodeErr := mcpCodec.EncodeMCPAuthorizeTx(tx)
+				if encodeErr != nil || len(encoded) > authsession.MaxEncodedBytes {
+					renderer.renderMCPError(w, http.StatusBadRequest)
+					return
+				}
+				http.SetCookie(w, authsession.MCPAuthCookie(encoded, now, cfg.Session.CookieSecure))
+			}
+			renderer.renderMCPSignIn(w, http.StatusOK, registry, client, tx)
+			return
+		}
+
+		scope := authsession.DraftScope(current)
+		if fromQuery || tx.AccountScope != scope {
+			if tx.AccountScope != "" && tx.AccountScope != scope {
+				rotatedNonce, nonceErr := randomMCPToken()
+				if nonceErr != nil {
+					renderer.renderMCPError(w, http.StatusInternalServerError)
+					return
+				}
+				tx.Nonce = rotatedNonce
+			}
+			tx.AccountScope = scope
 			encoded, encodeErr := mcpCodec.EncodeMCPAuthorizeTx(tx)
 			if encodeErr != nil || len(encoded) > authsession.MaxEncodedBytes {
 				renderer.renderMCPError(w, http.StatusBadRequest)
 				return
 			}
 			http.SetCookie(w, authsession.MCPAuthCookie(encoded, now, cfg.Session.CookieSecure))
-		}
-
-		current, sessionErr := currentSession(req, cfg.Session.Codec, registry, now)
-		if sessionErr != nil {
-			renderer.renderMCPSignIn(w, http.StatusOK, registry, client, tx)
-			return
 		}
 
 		allowRedirectFormAction(w, tx.RedirectURI)
@@ -123,6 +141,10 @@ func registerMCPAuthorizeRoutes(r chi.Router, cfg Options, mcpCodec authsession.
 		current, sessionErr := currentSession(req, cfg.Session.Codec, registry, now)
 		if sessionErr != nil {
 			renderer.renderMCPSignIn(w, http.StatusUnauthorized, registry, client, tx)
+			return
+		}
+		if tx.AccountScope == "" || subtle.ConstantTimeCompare([]byte(tx.AccountScope), []byte(authsession.DraftScope(current))) != 1 {
+			renderer.renderMCPError(w, http.StatusBadRequest)
 			return
 		}
 
@@ -224,7 +246,7 @@ func validateAuthorizeTx(tx provider.MCPAuthorizeTx, mcpCodec authsession.MCPAut
 	if len(tx.ClientID) == 0 || len(tx.ClientID) > provider.MaxMCPClientIDBytes {
 		return provider.MCPClient{}, errInvalidMCPAuthorize
 	}
-	if len(tx.State) == 0 || len(tx.State) > maxMCPStateBytes || !utf8.ValidString(tx.State) || strings.ContainsAny(tx.State, "\r\n\x00") {
+	if len(tx.State) == 0 || len(tx.State) > maxMCPStateBytes || !utf8.ValidString(tx.State) || hasASCIIControl(tx.State) {
 		return provider.MCPClient{}, errInvalidMCPAuthorize
 	}
 	if len(tx.Resource) == 0 || len(tx.Resource) > maxMCPResourceBytes || tx.Resource != expectedResource {
@@ -346,4 +368,13 @@ func randomMCPToken() (string, error) {
 		return "", err
 	}
 	return base64.RawURLEncoding.EncodeToString(raw[:]), nil
+}
+
+func hasASCIIControl(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] == 0x7f {
+			return true
+		}
+	}
+	return false
 }

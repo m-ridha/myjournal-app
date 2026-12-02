@@ -134,7 +134,7 @@ func TestMCPAppCompositionEndToEnd(t *testing.T) {
 	approveReq.RemoteAddr = "127.0.0.1:50004"
 	approveReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	approveReq.Header.Set("Origin", testutil.LocalBaseURL)
-	for _, c := range mergeCookies(cookies, cbRes.Result().Cookies()) {
+	for _, c := range mergeCookies(cookies, cbRes.Result().Cookies(), consentGetRes.Result().Cookies()) {
 		approveReq.AddCookie(c)
 	}
 	approveRes := httptest.NewRecorder()

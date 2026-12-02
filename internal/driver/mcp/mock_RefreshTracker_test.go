@@ -46,6 +46,69 @@ func (_m *mockRefreshTracker) EXPECT() *mockRefreshTracker_Expecter {
 	return &mockRefreshTracker_Expecter{mock: &_m.Mock}
 }
 
+// CheckReplay provides a mock function for the type mockRefreshTracker
+func (_mock *mockRefreshTracker) CheckReplay(familyID string, generation int, now time.Time) error {
+	ret := _mock.Called(familyID, generation, now)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CheckReplay")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(string, int, time.Time) error); ok {
+		r0 = returnFunc(familyID, generation, now)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// mockRefreshTracker_CheckReplay_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CheckReplay'
+type mockRefreshTracker_CheckReplay_Call struct {
+	*mock.Call
+}
+
+// CheckReplay is a helper method to define mock.On call
+//   - familyID string
+//   - generation int
+//   - now time.Time
+func (_e *mockRefreshTracker_Expecter) CheckReplay(familyID any, generation any, now any) *mockRefreshTracker_CheckReplay_Call {
+	return &mockRefreshTracker_CheckReplay_Call{Call: _e.mock.On("CheckReplay", familyID, generation, now)}
+}
+
+func (_c *mockRefreshTracker_CheckReplay_Call) Run(run func(familyID string, generation int, now time.Time)) *mockRefreshTracker_CheckReplay_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 int
+		if args[1] != nil {
+			arg1 = args[1].(int)
+		}
+		var arg2 time.Time
+		if args[2] != nil {
+			arg2 = args[2].(time.Time)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *mockRefreshTracker_CheckReplay_Call) Return(err error) *mockRefreshTracker_CheckReplay_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *mockRefreshTracker_CheckReplay_Call) RunAndReturn(run func(familyID string, generation int, now time.Time) error) *mockRefreshTracker_CheckReplay_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Use provides a mock function for the type mockRefreshTracker
 func (_mock *mockRefreshTracker) Use(familyID string, generation int, expiresAt time.Time, now time.Time) error {
 	ret := _mock.Called(familyID, generation, expiresAt, now)
