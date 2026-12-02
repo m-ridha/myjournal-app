@@ -35,7 +35,7 @@ Settings Disconnect revokes the provider connection before clearing the session 
 - The consent screen explicitly names the client, exact redirect scheme/host, signed-in account, granted capabilities (read, create, edit, and trash journal entries), and the Web Disconnect vs. Web Sign out revocation rule.
 - Expose only the five journal tools: `list_entries`, `get_calendar` (returning compact `dates_with_entries`), `get_entry`, `save_entry`, and `delete_entry`. Keep Settings, Sign out, and Disconnect web-only.
 - Preserve plain UTF-8/LF text, unpaired UTF-16 surrogate rejection, the 1 MiB request cap, and past/present date validation. Date-sensitive tools accept an optional IANA `timezone` input resolved with the same fallback-to-UTC rules as `mj_tz`.
-- `save_entry` replaces the full entry for that date; `base_version` is optional (omitting it reads fresh first and saves against the observed version with one conflict retry, while supplying it enforces caller optimistic concurrency). `delete_entry` marks `destructiveHint: true` so compliant hosts prompt before moving an entry to Trash.
+- `save_entry` replaces the full entry for that date and marks `destructiveHint: true`; `base_version` is optional (omitting it reads fresh first and saves against the observed version with one conflict retry, while supplying it enforces caller optimistic concurrency). `delete_entry` also marks `destructiveHint: true` as a host hint before moving an entry to Trash; confirmation behavior depends on the MCP host.
 
 ## Interface and accessibility
 

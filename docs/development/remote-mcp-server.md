@@ -1,7 +1,7 @@
 # Remote Stateless MCP Server (`https://myjournal.ink/mcp`)
 
 *   **Author:** m-ridha
-*   **Status:** Proposed
+*   **Status:** Implemented (authoritative living contracts reside in `requirements.md`, `architecture.md`, and `operations.md`)
 *   **Date:** 2026-12-02
 
 --------------------------------------------------------------------------------
@@ -20,7 +20,7 @@ Adding a database-free OAuth 2.1 wrapper and stateless MCP endpoint lets any use
 
 *   **Remote MCP Endpoint:** Serve stateless Streamable HTTP (`POST /mcp`) using `github.com/modelcontextprotocol/go-sdk`, while returning `405 Method Not Allowed` on `GET /mcp` (no long-lived SSE streams).
 *   **Full Journal Tool Parity:** Expose all five core journal operations as MCP tools (`list_entries`, `get_calendar`, `get_entry`, `save_entry`, `delete_entry`), keeping Settings, Sign-Out, and Disconnect web-only.
-*   **Safe LLM Ergonomics & Date Fidelity:** Match web app date rules with an optional IANA `timezone` parameter (defaulting to UTC), allow `save_entry` without requiring `base_version` (supporting optional optimistic concurrency when provided), mark `delete_entry` with `destructiveHint: true`, and return compact `dates_with_entries` output from `get_calendar`.
+*   **Safe LLM Ergonomics & Date Fidelity:** Match web app date rules with an optional IANA `timezone` parameter (defaulting to UTC), allow `save_entry` without requiring `base_version` (supporting optional optimistic concurrency when provided), mark both `save_entry` and `delete_entry` with `destructiveHint: true` as a host hint, and return compact `dates_with_entries` output from `get_calendar`.
 *   **OAuth-2.1-Only Stateless Auth:** Authenticate MCP clients exclusively via RFC 9728 / RFC 8414 discovery, stateless Dynamic Client Registration (`redirect_uri` restricted to `https://` or exact loopback), PKCE, an explicit consent page naming the client and redirect host, short-lived encrypted auth codes with bounded replay protection, and 1-hour AES-GCM encrypted access tokens paired with 30-day refresh tokens capped at the original `Session.IssuedAt + 30d`.
 *   **Replica Protection:** Enforce bounded per-user token bucket rate limiting on `/mcp` using `golang.org/x/time/rate` and bounded pre-auth IP rate limiting on `/oauth/*` so one client loop cannot exhaust Google OAuth quotas or process memory.
 *   **User Disclosure:** Update `/help`, `/privacy`, and `/terms` (in EN and ID) to explain user-authorized MCP access and state that Web Disconnect revokes all sessions together while Web Logout does not revoke MCP tokens.
@@ -56,7 +56,7 @@ None — all open architectural questions from the initial draft are resolved an
 ### CUJ 3: Create, Update, and Trash Entries from an Agent
 
 *   **Given**: An authenticated MCP client wants to write or delete a past or present entry (respecting the resolved `timezone`).
-*   **When**: The client calls `save_entry` (with `date`, `text`, and optional `base_version` and `timezone`) or `delete_entry` (marked `destructiveHint: true` so compliant hosts prompt the user).
+*   **When**: The client calls `save_entry` (with `date`, `text`, and optional `base_version` and `timezone`) or `delete_entry` (both marked `destructiveHint: true` as a host hint).
 *   **Then**: When `base_version` is omitted on `save_entry`, the server reads fresh first and chains the observed version so existing entries save without a caller-supplied version; when `base_version` is supplied, conflicts fail explicitly; `delete_entry` moves the Drive file (or local entry) to Trash.
 
 ### CUJ 4: Revoke Access Across All Connected Clients
@@ -204,7 +204,7 @@ Built with `github.com/modelcontextprotocol/go-sdk/mcp`, served over `POST /mcp`
 | `list_entries` | `readOnlyHint: true`, `idempotentHint: true`, `openWorldHint: false` | `page` (int, default `1`, `1..10000`), `size` (int, default `10`, `1..100`), `timezone` (optional IANA string, fallback UTC) | Calls `Service.ListEntries`; returns `{page, page_size, has_next, entries: [{date, preview}]}`. |
 | `get_calendar` | `readOnlyHint: true`, `idempotentHint: true`, `openWorldHint: false` | `month` (optional `YYYY-MM`, defaults to current month in resolved `timezone`), `timezone` (optional IANA string, fallback UTC) | Calls `Service.Month`; extracts days where `HasEntry == true` into compact JSON `{year, month, today, dates_with_entries: ["YYYY-MM-DD", ...]}`. |
 | `get_entry` | `readOnlyHint: true`, `idempotentHint: true`, `openWorldHint: false` | `date` (`YYYY-MM-DD`), `fresh` (optional bool, default `false`), `timezone` (optional IANA string, fallback UTC) | Validates non-future date against resolved `timezone`. Calls `OpenFresh` if `fresh: true`, else `Open`. Returns `{date, exists, text, version}`. |
-| `save_entry` | `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false` | `date` (`YYYY-MM-DD`), `text` (string, plain UTF-8/LF), `base_version` (optional string), `timezone` (optional IANA string, fallback UTC) | Validates non-future date and UTF-8. If `base_version` is provided, calls `Service.Save(ctx, date, text, *base_version)`. If `base_version` is omitted, reads `OpenFresh(ctx, date)` and calls `Service.Save(ctx, date, text, current.Version)`, retrying read-fresh-then-save once on `ErrConflict`. Tool description explicitly states `text` replaces the entire day's entry. Returns `{date, exists, text, version}`. |
+| `save_entry` | `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: true`, `openWorldHint: false` | `date` (`YYYY-MM-DD`), `text` (string, plain UTF-8/LF), `base_version` (optional string), `timezone` (optional IANA string, fallback UTC) | Validates non-future date and UTF-8. If `base_version` is provided, calls `Service.Save(ctx, date, text, *base_version)`. If `base_version` is omitted, reads `OpenFresh(ctx, date)` and calls `Service.Save(ctx, date, text, current.Version)`, retrying read-fresh-then-save once on `ErrConflict`. Tool description explicitly states `text` replaces the entire day's entry. Returns `{date, exists, text, version}`. |
 | `delete_entry` | `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`, `openWorldHint: false` | `date` (`YYYY-MM-DD`), `timezone` (optional IANA string, fallback UTC) | Validates non-future date; calls `Service.Delete` to move entry to Trash (returns tool error on `ErrNotFound`). |
 
 All tool calls resolve `timezone` via `journal.ParseTimeZone` (oversized/invalid/`Local` inputs fall back to `UTC`, matching web rules) and attach it with `journal.WithTimeZone`. Domain errors (`ErrFutureDate`, `ErrInvalidDate`, `ErrInvalidText`, `ErrInvalidPagination`, `ErrNotFound`, `ErrConflict`) return MCP tool execution errors (`isError: true`) with plain descriptions without leaking internal provider error payloads; `ErrAuthRequired` maps to HTTP `401` with `WWW-Authenticate` when raised before/during authorization.

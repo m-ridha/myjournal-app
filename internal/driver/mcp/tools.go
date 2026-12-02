@@ -260,7 +260,7 @@ func registerSaveEntryTool(server *mcp.Server, now func() time.Time) {
 		Description: "Create or update a journal entry for a past or current date. The text parameter replaces the entire day's entry. Provide base_version for strict optimistic concurrency, or omit it to read fresh and save.",
 		Annotations: &mcp.ToolAnnotations{
 			ReadOnlyHint:    false,
-			DestructiveHint: boolPtr(false),
+			DestructiveHint: boolPtr(true),
 			IdempotentHint:  true,
 			OpenWorldHint:   boolPtr(false),
 		},

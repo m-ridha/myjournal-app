@@ -228,6 +228,7 @@ func TestCompleteProviderLoginMCPAuthorizeRedirect(t *testing.T) {
 		State:         "state-1",
 		CodeChallenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
 		Resource:      "https://myjournal.ink/mcp",
+		Nonce:         "nonce-1",
 		IssuedAt:      now,
 	}
 	validCookieValue, err := codec.EncodeMCPAuthorizeTx(validTx)

@@ -14,6 +14,8 @@ var (
 	ErrReplayCapacity = errors.New("replay store at capacity")
 	// ErrCodeReplayed indicates an authorization code identifier was already consumed or invalid.
 	ErrCodeReplayed = errors.New("authorization code already consumed")
+	// ErrRefreshTokenReplayed indicates a refresh token generation was already used or its family was revoked.
+	ErrRefreshTokenReplayed = errors.New("refresh token replayed or revoked")
 )
 
 // MemoryReplayStore is a mutex-guarded bounded single-use authorization code store.
@@ -64,5 +66,77 @@ func (s *MemoryReplayStore) Consume(id string, expiresAt time.Time, now time.Tim
 	}
 
 	s.entries[id] = expiresAt
+	return nil
+}
+
+type refreshFamilyState struct {
+	highestUsed int
+	revoked     bool
+	expiresAt   time.Time
+}
+
+// MemoryRefreshTracker tracks highest consumed refresh generation per token family and
+// revokes the entire family upon replay detection within the current process.
+type MemoryRefreshTracker struct {
+	mu         sync.Mutex
+	maxEntries int
+	families   map[string]refreshFamilyState
+}
+
+var _ RefreshTracker = (*MemoryRefreshTracker)(nil)
+
+// NewRefreshTracker constructs a bounded in-memory refresh token tracker using MaxEntries.
+func NewRefreshTracker() *MemoryRefreshTracker {
+	return NewRefreshTrackerWithLimit(MaxEntries)
+}
+
+// NewRefreshTrackerWithLimit constructs a bounded refresh token tracker with an explicit entry limit.
+func NewRefreshTrackerWithLimit(maxEntries int) *MemoryRefreshTracker {
+	if maxEntries < 1 {
+		maxEntries = MaxEntries
+	}
+	return &MemoryRefreshTracker{
+		maxEntries: maxEntries,
+		families:   make(map[string]refreshFamilyState),
+	}
+}
+
+// Use validates generation progression for familyID, revoking the family on replay and
+// failing closed with ErrReplayCapacity when full after purging expired families.
+func (t *MemoryRefreshTracker) Use(familyID string, generation int, expiresAt time.Time, now time.Time) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	for key, entry := range t.families {
+		if !entry.expiresAt.After(now) {
+			delete(t.families, key)
+		}
+	}
+
+	if familyID == "" || generation < 1 || !expiresAt.After(now) {
+		return ErrRefreshTokenReplayed
+	}
+
+	if existing, exists := t.families[familyID]; exists {
+		if existing.revoked || generation <= existing.highestUsed {
+			existing.revoked = true
+			t.families[familyID] = existing
+			return ErrRefreshTokenReplayed
+		}
+		t.families[familyID] = refreshFamilyState{
+			highestUsed: generation,
+			expiresAt:   expiresAt,
+		}
+		return nil
+	}
+
+	if len(t.families) >= t.maxEntries {
+		return ErrReplayCapacity
+	}
+
+	t.families[familyID] = refreshFamilyState{
+		highestUsed: generation,
+		expiresAt:   expiresAt,
+	}
 	return nil
 }

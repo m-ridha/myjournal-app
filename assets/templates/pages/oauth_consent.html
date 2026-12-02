@@ -56,6 +56,7 @@
     <h2 id="consent-revocation-heading">{{t "oauthConsent.revocationTitle"}}</h2>
     <p>{{t "oauthConsent.revocationBody"}}</p>
     <form class="mj-settings-actions" method="post" action="/oauth/authorize">
+      <input type="hidden" name="tx" value="{{.MCPAuthorizeNonce}}">
       <button class="mj-btn mj-btn-secondary" type="submit" name="action" value="deny">{{t "oauthConsent.deny"}}</button>
       <button class="mj-btn mj-btn-primary" type="submit" name="action" value="approve">{{t "oauthConsent.approve"}}</button>
     </form>

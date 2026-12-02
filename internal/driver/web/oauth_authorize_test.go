@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -217,9 +218,12 @@ func TestMCPAuthorizeApproveAndDenyFlows(t *testing.T) {
 		}
 	}
 	require.NotNil(t, mcpCookie)
+	txNonce := extractMCPFormTx(t, getRes.Body.String())
+
+	postForm := url.Values{"action": {"approve"}, "tx": {txNonce}}.Encode()
 
 	t.Run("cross-origin post rejected", func(t *testing.T) {
-		postReq := httptest.NewRequest(http.MethodPost, "https://myjournal.ink/oauth/authorize", strings.NewReader("action=approve"))
+		postReq := httptest.NewRequest(http.MethodPost, "https://myjournal.ink/oauth/authorize", strings.NewReader(postForm))
 		postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		postReq.Header.Set("Origin", "https://attacker.example")
 		postReq.AddCookie(mcpCookie)
@@ -230,7 +234,7 @@ func TestMCPAuthorizeApproveAndDenyFlows(t *testing.T) {
 	})
 
 	t.Run("approve mints single-use code and clears pending cookie", func(t *testing.T) {
-		postReq := httptest.NewRequest(http.MethodPost, "https://myjournal.ink/oauth/authorize", strings.NewReader("action=approve"))
+		postReq := httptest.NewRequest(http.MethodPost, "https://myjournal.ink/oauth/authorize", strings.NewReader(postForm))
 		postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		postReq.Header.Set("Origin", "https://myjournal.ink")
 		postReq.AddCookie(mcpCookie)
@@ -271,7 +275,8 @@ func TestMCPAuthorizeApproveAndDenyFlows(t *testing.T) {
 	})
 
 	t.Run("deny redirects with access_denied and clears pending cookie", func(t *testing.T) {
-		postReq := httptest.NewRequest(http.MethodPost, "https://myjournal.ink/oauth/authorize", strings.NewReader("action=deny"))
+		denyForm := url.Values{"action": {"deny"}, "tx": {txNonce}}.Encode()
+		postReq := httptest.NewRequest(http.MethodPost, "https://myjournal.ink/oauth/authorize", strings.NewReader(denyForm))
 		postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		postReq.Header.Set("Origin", "https://myjournal.ink")
 		postReq.AddCookie(mcpCookie)
@@ -293,7 +298,7 @@ func TestMCPAuthorizeApproveAndDenyFlows(t *testing.T) {
 	})
 
 	t.Run("approve without valid session fails closed", func(t *testing.T) {
-		postReq := httptest.NewRequest(http.MethodPost, "https://myjournal.ink/oauth/authorize", strings.NewReader("action=approve"))
+		postReq := httptest.NewRequest(http.MethodPost, "https://myjournal.ink/oauth/authorize", strings.NewReader(postForm))
 		postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		postReq.Header.Set("Origin", "https://myjournal.ink")
 		postReq.AddCookie(mcpCookie)
@@ -304,8 +309,69 @@ func TestMCPAuthorizeApproveAndDenyFlows(t *testing.T) {
 		assert.Empty(t, postRes.Header().Get("Location"))
 	})
 
+	t.Run("stale tx rejected without clearing newer transaction", func(t *testing.T) {
+		get2Req := httptest.NewRequest(http.MethodGet, testMCPAuthorizeURL(clientID, redirectWithQuery, "state-newer", testMCPCodeChallenge, "https://myjournal.ink/mcp"), nil)
+		addLocalSessionCookie(t, get2Req, cfg.SessionKey, now)
+		get2Res := httptest.NewRecorder()
+		router.ServeHTTP(get2Res, get2Req)
+		require.Equal(t, http.StatusOK, get2Res.Code)
+
+		var newerCookie *http.Cookie
+		for _, c := range get2Res.Result().Cookies() {
+			if c.Name == authsession.MCPAuthCookieName {
+				newerCookie = c
+			}
+		}
+		require.NotNil(t, newerCookie)
+		newerNonce := extractMCPFormTx(t, get2Res.Body.String())
+		require.NotEqual(t, txNonce, newerNonce)
+
+		stalePost := httptest.NewRequest(http.MethodPost, "https://myjournal.ink/oauth/authorize", strings.NewReader(url.Values{"action": {"approve"}, "tx": {txNonce}}.Encode()))
+		stalePost.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		stalePost.Header.Set("Origin", "https://myjournal.ink")
+		stalePost.AddCookie(newerCookie)
+		addLocalSessionCookie(t, stalePost, cfg.SessionKey, now)
+		staleRes := httptest.NewRecorder()
+		router.ServeHTTP(staleRes, stalePost)
+		assert.Equal(t, http.StatusBadRequest, staleRes.Code)
+		assert.Empty(t, staleRes.Header().Get("Location"))
+		for _, c := range staleRes.Result().Cookies() {
+			assert.NotEqual(t, authsession.MCPAuthCookieName, c.Name, "stale tx post must not clear newer pending cookie")
+		}
+
+		// Newer form submission still succeeds with the intact pending cookie.
+		newerPost := httptest.NewRequest(http.MethodPost, "https://myjournal.ink/oauth/authorize", strings.NewReader(url.Values{"action": {"approve"}, "tx": {newerNonce}}.Encode()))
+		newerPost.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		newerPost.Header.Set("Origin", "https://myjournal.ink")
+		newerPost.AddCookie(newerCookie)
+		addLocalSessionCookie(t, newerPost, cfg.SessionKey, now)
+		newerRes := httptest.NewRecorder()
+		router.ServeHTTP(newerRes, newerPost)
+		require.Equal(t, http.StatusFound, newerRes.Code)
+		parsed, err := url.Parse(newerRes.Header().Get("Location"))
+		require.NoError(t, err)
+		assert.Equal(t, "state-newer", parsed.Query().Get("state"))
+	})
+
+	t.Run("max-size client fits pending authorize cookie", func(t *testing.T) {
+		longRedirect := "https://claude.ai/" + strings.Repeat("r", provider.MaxMCPRedirectURIBytes-len("https://claude.ai/"))
+		maxClientID := testMCPClientID(t, cfg.SessionKey, provider.MCPClient{
+			ClientName:   strings.Repeat("n", provider.MaxMCPClientNameBytes),
+			RedirectURIs: []string{longRedirect},
+			IssuedAt:     now,
+		})
+		require.LessOrEqual(t, len(maxClientID), provider.MaxMCPClientIDBytes)
+
+		maxState := strings.Repeat("s", maxMCPStateBytes)
+		maxGet := httptest.NewRequest(http.MethodGet, testMCPAuthorizeURL(maxClientID, longRedirect, maxState, testMCPCodeChallenge, "https://myjournal.ink/mcp"), nil)
+		addLocalSessionCookie(t, maxGet, cfg.SessionKey, now)
+		maxRes := httptest.NewRecorder()
+		router.ServeHTTP(maxRes, maxGet)
+		assert.Equal(t, http.StatusOK, maxRes.Code)
+	})
+
 	t.Run("post without pending cookie fails without redirect", func(t *testing.T) {
-		postReq := httptest.NewRequest(http.MethodPost, "https://myjournal.ink/oauth/authorize", strings.NewReader("action=approve"))
+		postReq := httptest.NewRequest(http.MethodPost, "https://myjournal.ink/oauth/authorize", strings.NewReader(postForm))
 		postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		postReq.Header.Set("Origin", "https://myjournal.ink")
 		addLocalSessionCookie(t, postReq, cfg.SessionKey, now)
@@ -372,4 +438,13 @@ func TestPublicPagesDiscloseMCPAccessInBothLanguages(t *testing.T) {
 			}
 		})
 	}
+}
+
+var txInputPattern = regexp.MustCompile(`<input type="hidden" name="tx" value="([^"]+)">`)
+
+func extractMCPFormTx(t *testing.T, body string) string {
+	t.Helper()
+	match := txInputPattern.FindStringSubmatch(body)
+	require.Len(t, match, 2)
+	return match[1]
 }

@@ -55,6 +55,7 @@ func BuildApp(cfg config.Config) (*App, func(), error) {
 		newConnectionService,
 		newSessionCodec,
 		newReplayStore,
+		newRefreshTracker,
 		newIPLimiter,
 		mcp.NewUserLimiter,
 		mcp.NewProviderValidator,
@@ -64,6 +65,7 @@ func BuildApp(cfg config.Config) (*App, func(), error) {
 		wire.Bind(new(mcp.Codec), new(*session.Codec)),
 		wire.Bind(new(mcp.ProviderValidator), new(*mcp.RegistryValidator)),
 		wire.Bind(new(mcp.ReplayStore), new(*mcp.MemoryReplayStore)),
+		wire.Bind(new(mcp.RefreshTracker), new(*mcp.MemoryRefreshTracker)),
 		newHTTPServer,
 		newApp,
 	))
@@ -245,6 +247,10 @@ func newReplayStore() *mcp.MemoryReplayStore {
 	return mcp.NewReplayStore()
 }
 
+func newRefreshTracker() *mcp.MemoryRefreshTracker {
+	return mcp.NewRefreshTracker()
+}
+
 func newIPLimiter(cfg config.Config, clk journal.Clock) (*mcp.IPLimiter, error) {
 	return mcp.NewIPLimiter(cfg.ProxyIPSource, clk)
 }
@@ -261,11 +267,12 @@ func newTopHandler(
 	codec mcp.Codec,
 	validator mcp.ProviderValidator,
 	replay mcp.ReplayStore,
+	refreshTracker mcp.RefreshTracker,
 	ipLimiter *mcp.IPLimiter,
 	userLimiter *mcp.UserLimiter,
 ) http.Handler {
 	webHandler := web.NewRouter(webCfg, registry, clk, webFactory, renderer, connections)
-	return mcp.NewRouter(mcpCfg, codec, registry, mcpFactory, validator, replay, ipLimiter, userLimiter, clk, webHandler)
+	return mcp.NewRouter(mcpCfg, codec, registry, mcpFactory, validator, replay, refreshTracker, ipLimiter, userLimiter, clk, webHandler)
 }
 
 var (

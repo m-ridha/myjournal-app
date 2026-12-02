@@ -86,7 +86,7 @@ func TestToolDefinitionsAndAnnotations(t *testing.T) {
 	assert.False(t, saveTool.Annotations.ReadOnlyHint)
 	assert.True(t, saveTool.Annotations.IdempotentHint)
 	require.NotNil(t, saveTool.Annotations.DestructiveHint)
-	assert.False(t, *saveTool.Annotations.DestructiveHint)
+	assert.True(t, *saveTool.Annotations.DestructiveHint)
 	require.NotNil(t, saveTool.Annotations.OpenWorldHint)
 	assert.False(t, *saveTool.Annotations.OpenWorldHint)
 	assert.Contains(t, strings.ToLower(saveTool.Description), "replaces the entire")

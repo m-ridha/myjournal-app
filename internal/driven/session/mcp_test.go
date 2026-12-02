@@ -36,6 +36,7 @@ func TestMCPCodecPurposeIsolation(t *testing.T) {
 		State:         "state-1",
 		CodeChallenge: "challenge",
 		Resource:      "https://myjournal.ink/mcp",
+		Nonce:         "nonce-1",
 		IssuedAt:      now,
 	})
 	require.NoError(t, err)
@@ -60,9 +61,11 @@ func TestMCPCodecPurposeIsolation(t *testing.T) {
 	require.NoError(t, err)
 
 	refreshTok, err := codec.EncodeMCPRefreshToken(provider.MCPRefreshToken{
-		Session:  sess,
-		ClientID: clientTok,
-		Resource: "https://myjournal.ink/mcp",
+		Session:    sess,
+		ClientID:   clientTok,
+		Resource:   "https://myjournal.ink/mcp",
+		FamilyID:   "fam-1",
+		Generation: 1,
 	})
 	require.NoError(t, err)
 

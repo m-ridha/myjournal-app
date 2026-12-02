@@ -130,7 +130,13 @@ test.describe("Remote MCP OAuth 2.1 authorization", () => {
         },
       });
       expect(saveRes.status()).toBe(200);
-      expect(await saveRes.text()).toContain(entryText);
+      const saveBody = (await saveRes.json()) as {
+        error?: unknown;
+        result?: { isError?: boolean; structuredContent?: { text?: string } };
+      };
+      expect(saveBody.error).toBeUndefined();
+      expect(saveBody.result?.isError).toBeFalsy();
+      expect(saveBody.result?.structuredContent?.text).toContain(entryText);
 
       const getRes = await request.post("/mcp", {
         headers,
@@ -145,7 +151,13 @@ test.describe("Remote MCP OAuth 2.1 authorization", () => {
         },
       });
       expect(getRes.status()).toBe(200);
-      expect(await getRes.text()).toContain(entryText);
+      const getBody = (await getRes.json()) as {
+        error?: unknown;
+        result?: { isError?: boolean; structuredContent?: { text?: string } };
+      };
+      expect(getBody.error).toBeUndefined();
+      expect(getBody.result?.isError).toBeFalsy();
+      expect(getBody.result?.structuredContent?.text).toContain(entryText);
 
       const deleteRes = await request.post("/mcp", {
         headers,
@@ -160,6 +172,13 @@ test.describe("Remote MCP OAuth 2.1 authorization", () => {
         },
       });
       expect(deleteRes.status()).toBe(200);
+      const deleteBody = (await deleteRes.json()) as {
+        error?: unknown;
+        result?: { isError?: boolean; structuredContent?: { deleted?: boolean } };
+      };
+      expect(deleteBody.error).toBeUndefined();
+      expect(deleteBody.result?.isError).toBeFalsy();
+      expect(deleteBody.result?.structuredContent?.deleted).toBe(true);
     } finally {
       callbackServer.close();
     }

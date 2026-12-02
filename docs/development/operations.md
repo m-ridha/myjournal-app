@@ -44,7 +44,7 @@ The Railway deployment message uses the release version; the source SHA remains 
 
 ## Verification and rollback
 
-After an authorized release, verify health, canonical origin, HTTPS/HSTS, Secure/HttpOnly/SameSite cookies and synthetic sign-in/save/read/trash. When verifying MCP rollout, also check `/.well-known/oauth-protected-resource` metadata and unauthenticated `POST /mcp` (`401` with `WWW-Authenticate`). Confirm logs omit callback queries, tokens, codes, PKCE verifiers and content. Check reconnect and navigation without discarding drafts. Separate automated checks from human observations in [status](status.md).
+After an authorized release, verify health, canonical origin, HTTPS/HSTS, Secure/HttpOnly/SameSite cookies and synthetic sign-in/save/read/trash. When verifying MCP rollout, also check `/.well-known/oauth-protected-resource` metadata, unauthenticated `POST /mcp` (`401` with `WWW-Authenticate`), and `PROXY_IP_SOURCE=rightmost-xff` IP isolation using distinct caller `/oauth/register` checks behind Railway's edge proxy. Confirm logs omit callback queries, tokens, codes, PKCE verifiers and content. Check reconnect and navigation without discarding drafts. Separate automated checks from human observations in [status](status.md).
 
 For rollback, use an authorized known-good release through the guarded release path, preserving production identity and SESSION_KEY. Inspect active deployments before retrying. Rollback does not revert Drive writes, restore trashed files or prove revision retention; rolling back to a pre-MCP release disables `/mcp` and `/oauth/*` routes cleanly without affecting Drive data or browser sessions. Never manually apply an unrelated Railway plan as a bootstrap workaround.
 

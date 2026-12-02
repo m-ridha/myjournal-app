@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -124,9 +125,11 @@ func TestMCPAppCompositionEndToEnd(t *testing.T) {
 	require.Equal(t, http.StatusOK, consentGetRes.Code)
 	assert.Contains(t, consentGetRes.Body.String(), "Composition Agent")
 	assert.Contains(t, consentGetRes.Body.String(), `action="/oauth/authorize"`)
+	txMatch := regexp.MustCompile(`<input type="hidden" name="tx" value="([^"]+)">`).FindStringSubmatch(consentGetRes.Body.String())
+	require.Len(t, txMatch, 2)
 
 	// 6. POST /oauth/authorize approve issues single-use 60s code to redirect_uri.
-	approveForm := url.Values{"action": {"approve"}}.Encode()
+	approveForm := url.Values{"action": {"approve"}, "tx": {txMatch[1]}}.Encode()
 	approveReq := httptest.NewRequest(http.MethodPost, testutil.LocalBaseURL+"/oauth/authorize", strings.NewReader(approveForm))
 	approveReq.RemoteAddr = "127.0.0.1:50004"
 	approveReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -193,6 +196,33 @@ func TestMCPAppCompositionEndToEnd(t *testing.T) {
 	handler.ServeHTTP(refreshRes, refreshReq)
 	require.Equal(t, http.StatusOK, refreshRes.Code)
 
+	var rotatedPair struct {
+		RefreshToken string `json:"refresh_token"`
+	}
+	require.NoError(t, json.Unmarshal(refreshRes.Body.Bytes(), &rotatedPair))
+	require.NotEmpty(t, rotatedPair.RefreshToken)
+
+	// Replaying the prior refresh token fails with 400 and revokes the token family.
+	replayedRefreshReq := httptest.NewRequest(http.MethodPost, testutil.LocalBaseURL+"/oauth/token", strings.NewReader(refreshForm.Encode()))
+	replayedRefreshReq.RemoteAddr = "127.0.0.1:50008"
+	replayedRefreshReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	replayedRefreshRes := httptest.NewRecorder()
+	handler.ServeHTTP(replayedRefreshRes, replayedRefreshReq)
+	assert.Equal(t, http.StatusBadRequest, replayedRefreshRes.Code)
+
+	revokedFamilyForm := url.Values{
+		"grant_type":    {"refresh_token"},
+		"refresh_token": {rotatedPair.RefreshToken},
+		"client_id":     {regResp.ClientID},
+		"resource":      {testutil.LocalBaseURL + "/mcp"},
+	}
+	revokedFamilyReq := httptest.NewRequest(http.MethodPost, testutil.LocalBaseURL+"/oauth/token", strings.NewReader(revokedFamilyForm.Encode()))
+	revokedFamilyReq.RemoteAddr = "127.0.0.1:50009"
+	revokedFamilyReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	revokedFamilyRes := httptest.NewRecorder()
+	handler.ServeHTTP(revokedFamilyRes, revokedFamilyReq)
+	assert.Equal(t, http.StatusBadRequest, revokedFamilyRes.Code)
+
 	// 8. MCP Bearer token is rejected if supplied as a web session cookie.
 	webWithBearerCookie := httptest.NewRequest(http.MethodGet, testutil.LocalBaseURL+"/api/v1/entries", nil)
 	webWithBearerCookie.AddCookie(&http.Cookie{Name: "mj_session", Value: tokenPair.AccessToken})
@@ -249,17 +279,20 @@ func TestMCPAppCompositionEndToEnd(t *testing.T) {
 	delRes := callMCPRequest(t, handler, tokenPair.AccessToken, "", `{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"delete_entry","arguments":{"date":"2025-12-01"}}}`)
 	require.Equal(t, http.StatusOK, delRes.Code)
 
-	// 11. Exceeding per-user burst triggers HTTP 429 + Retry-After.
+	// 11. Exceeding per-user burst triggers HTTP 429 + Retry-After within the 12-request burst ceiling.
 	var sawRateLimit bool
-	for range 20 {
+	var rateLimitAttempt int
+	for i := 1; i <= 13; i++ {
 		rlRes := callMCPRequest(t, handler, tokenPair.AccessToken, "", `{"jsonrpc":"2.0","id":9,"method":"ping"}`)
 		if rlRes.Code == http.StatusTooManyRequests {
 			sawRateLimit = true
+			rateLimitAttempt = i
 			assert.NotEmpty(t, rlRes.Header().Get("Retry-After"))
 			break
 		}
 	}
 	assert.True(t, sawRateLimit)
+	assert.LessOrEqual(t, rateLimitAttempt, 13)
 }
 
 func callMCPRequest(t *testing.T, handler http.Handler, bearer, origin, body string) *httptest.ResponseRecorder {
@@ -287,18 +320,24 @@ func findCookie(cookies []*http.Cookie, name string) *http.Cookie {
 
 func mergeCookies(groups ...[]*http.Cookie) []*http.Cookie {
 	byName := make(map[string]*http.Cookie)
+	order := make([]string, 0)
 	for _, group := range groups {
 		for _, c := range group {
 			if c.Value == "" || c.MaxAge < 0 {
 				delete(byName, c.Name)
 				continue
 			}
+			if _, exists := byName[c.Name]; !exists {
+				order = append(order, c.Name)
+			}
 			byName[c.Name] = c
 		}
 	}
 	out := make([]*http.Cookie, 0, len(byName))
-	for _, c := range byName {
-		out = append(out, c)
+	for _, name := range order {
+		if c, ok := byName[name]; ok {
+			out = append(out, c)
+		}
 	}
 	return out
 }

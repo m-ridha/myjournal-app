@@ -5,7 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
-	"net"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -20,6 +20,7 @@ const (
 	MCPAccessTokenLifetime = 1 * time.Hour
 
 	MaxMCPClientNameBytes  = 64
+	MaxMCPClientIDBytes    = 1024
 	MaxMCPRedirectURIs     = 4
 	MaxMCPRedirectURIBytes = 512
 )
@@ -59,12 +60,13 @@ type MCPAuthorizeTx struct {
 	State         string    `json:"s"`
 	CodeChallenge string    `json:"h"`
 	Resource      string    `json:"a"`
+	Nonce         string    `json:"x"`
 	IssuedAt      time.Time `json:"i"`
 }
 
 // ValidAt enforces the shared 10-minute pending-login window.
 func (t MCPAuthorizeTx) ValidAt(now time.Time) bool {
-	return t.ClientID != "" && t.RedirectURI != "" && t.CodeChallenge != "" && !t.IssuedAt.IsZero() && !t.IssuedAt.After(now) && now.Before(t.IssuedAt.Add(LoginLifetime))
+	return t.ClientID != "" && t.RedirectURI != "" && t.CodeChallenge != "" && t.Nonce != "" && !t.IssuedAt.IsZero() && !t.IssuedAt.After(now) && now.Before(t.IssuedAt.Add(LoginLifetime))
 }
 
 // MCPAuthCode captures an encrypted single-use MCP authorization code.
@@ -96,16 +98,18 @@ func (t MCPAccessToken) ValidAt(now time.Time) bool {
 	return t.ClientID != "" && now.Before(t.ExpiresAt) && t.Session.ValidAt(now)
 }
 
-// MCPRefreshToken captures a 30-day refresh token bound to client and resource.
+// MCPRefreshToken captures a 30-day refresh token bound to client, resource, and rotation family.
 type MCPRefreshToken struct {
-	Session  Session `json:"g"`
-	ClientID string  `json:"c"`
-	Resource string  `json:"a"`
+	Session    Session `json:"g"`
+	ClientID   string  `json:"c"`
+	Resource   string  `json:"a"`
+	FamilyID   string  `json:"f"`
+	Generation int     `json:"n"`
 }
 
-// ValidAt enforces the underlying session's fixed 30-day lifetime without extending it.
+// ValidAt enforces the underlying session's fixed 30-day lifetime and family generation.
 func (t MCPRefreshToken) ValidAt(now time.Time) bool {
-	return t.ClientID != "" && t.Session.ValidAt(now)
+	return t.ClientID != "" && t.FamilyID != "" && t.Generation > 0 && t.Session.ValidAt(now)
 }
 
 // BoundAccessExpiry caps a 1-hour access token so it never exceeds Session.IssuedAt + 30d.
@@ -152,7 +156,7 @@ func ValidateRedirectURI(raw string) error {
 	switch parsed.Scheme {
 	case "https":
 		normalized := strings.TrimSuffix(host, ".")
-		if net.ParseIP(normalized) != nil {
+		if _, err := netip.ParseAddr(normalized); err == nil {
 			return ErrInvalidMCPRedirectURI
 		}
 		return nil

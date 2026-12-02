@@ -25,7 +25,7 @@ import (
 func TestOAuthMetadataDerivedStrictlyFromBaseURL(t *testing.T) {
 	clk := &testutil.StubClock{Time: time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)}
 	codec := session.NewCodec("0123456789abcdef0123456789abcdef")
-	h := NewOAuthHandler("https://myjournal.ink/", codec, NewReplayStore(), nil, clk)
+	h := NewOAuthHandler("https://myjournal.ink/", codec, NewReplayStore(), NewRefreshTracker(), nil, clk)
 
 	t.Run("protected resource metadata", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/.well-known/oauth-protected-resource", nil)
@@ -69,7 +69,7 @@ func TestOAuthMetadataDerivedStrictlyFromBaseURL(t *testing.T) {
 func TestOAuthRegisterClient(t *testing.T) {
 	clk := &testutil.StubClock{Time: time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)}
 	codec := session.NewCodec("0123456789abcdef0123456789abcdef")
-	h := NewOAuthHandler(testutil.LocalBaseURL, codec, NewReplayStore(), nil, clk)
+	h := NewOAuthHandler(testutil.LocalBaseURL, codec, NewReplayStore(), NewRefreshTracker(), nil, clk)
 
 	t.Run("valid registration", func(t *testing.T) {
 		body := `{"client_name":"Claude","redirect_uris":["http://127.0.0.1:49152/callback","https://claude.ai/api/mcp/auth_callback"],"token_endpoint_auth_method":"none"}`
@@ -132,6 +132,16 @@ func TestOAuthRegisterClient(t *testing.T) {
 			wantErr:    "invalid_client_metadata",
 		},
 		{
+			name: "rejects client registration exceeding encoded client_id bound",
+			body: `{"client_name":"Max","redirect_uris":[` +
+				`"https://example.com/` + strings.Repeat("a", 450) + `",` +
+				`"https://example.com/` + strings.Repeat("b", 450) + `",` +
+				`"https://example.com/` + strings.Repeat("c", 450) + `"` +
+				`],"token_endpoint_auth_method":"none"}`,
+			wantStatus: http.StatusBadRequest,
+			wantErr:    "invalid_client_metadata",
+		},
+		{
 			name:       "rejects trailing JSON",
 			body:       `{"client_name":"One","redirect_uris":["https://example.com/cb"]} {"extra":true}`,
 			wantStatus: http.StatusBadRequest,
@@ -166,7 +176,7 @@ func TestOAuthTokenExchangeAndRefresh(t *testing.T) {
 	replay := NewReplayStore()
 	registry := connection.NewRegistry(local.New(testutil.LocalBaseURL, t.TempDir()))
 	validator := NewProviderValidator(registry)
-	h := NewOAuthHandler(testutil.LocalBaseURL, codec, replay, validator, clk)
+	h := NewOAuthHandler(testutil.LocalBaseURL, codec, replay, NewRefreshTracker(), validator, clk)
 
 	clientID, err := codec.EncodeMCPClient(connection.MCPClient{
 		ClientName:   "Codex",
@@ -266,6 +276,8 @@ func TestOAuthTokenExchangeAndRefresh(t *testing.T) {
 	refresh, err := codec.DecodeMCPRefreshToken(tokens.RefreshToken)
 	require.NoError(t, err)
 	assert.Equal(t, baseNow, refresh.Session.IssuedAt)
+	assert.NotEmpty(t, refresh.FamilyID)
+	assert.Equal(t, 1, refresh.Generation)
 
 	// Replaying the same auth code is rejected.
 	replayedRes := postForm(url.Values{
@@ -298,6 +310,8 @@ func TestOAuthTokenExchangeAndRefresh(t *testing.T) {
 	rotatedRefresh, err := codec.DecodeMCPRefreshToken(refreshed.RefreshToken)
 	require.NoError(t, err)
 	assert.Equal(t, baseNow, rotatedRefresh.Session.IssuedAt)
+	assert.Equal(t, refresh.FamilyID, rotatedRefresh.FamilyID)
+	assert.Equal(t, 2, rotatedRefresh.Generation)
 
 	// Advance to Session.IssuedAt + 30d: refresh token is now expired.
 	clk.Time = baseNow.Add(connection.Lifetime)
@@ -318,7 +332,7 @@ func TestOAuthTokenReplayCapacityAndProviderRevocation(t *testing.T) {
 	googleProv := google.New(google.Config{ClientID: "cid", ClientSecret: "csec", BaseURL: "https://myjournal.ink"})
 	registry := connection.NewRegistry(googleProv)
 	validator := NewProviderValidator(registry)
-	h := NewOAuthHandler("https://myjournal.ink", codec, replay, validator, clk)
+	h := NewOAuthHandler("https://myjournal.ink", codec, replay, NewRefreshTracker(), validator, clk)
 
 	verifier := strings.Repeat("v", 43)
 	sum := sha256.Sum256([]byte(verifier))
@@ -354,9 +368,11 @@ func TestOAuthTokenReplayCapacityAndProviderRevocation(t *testing.T) {
 
 	// Invalid/revoked Google credentials fail refresh_token exchange.
 	refreshVal, err := codec.EncodeMCPRefreshToken(connection.MCPRefreshToken{
-		Session:  sess,
-		ClientID: "client-1",
-		Resource: "https://myjournal.ink/mcp",
+		Session:    sess,
+		ClientID:   "client-1",
+		Resource:   "https://myjournal.ink/mcp",
+		FamilyID:   "fam-rev",
+		Generation: 1,
 	})
 	require.NoError(t, err)
 
@@ -380,4 +396,97 @@ func TestOAuthTokenReplayCapacityAndProviderRevocation(t *testing.T) {
 	deadlineRes := httptest.NewRecorder()
 	h.ExchangeToken(deadlineRes, deadlineReq)
 	assert.Equal(t, http.StatusServiceUnavailable, deadlineRes.Code)
+}
+
+func TestOAuthRefreshTokenReplayRevokesFamily(t *testing.T) {
+	baseNow := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	clk := &testutil.StubClock{Time: baseNow}
+	codec := session.NewCodec("0123456789abcdef0123456789abcdef")
+	replay := NewReplayStore()
+	tracker := NewRefreshTracker()
+	registry := connection.NewRegistry(local.New(testutil.LocalBaseURL, t.TempDir()))
+	validator := NewProviderValidator(registry)
+	h := NewOAuthHandler(testutil.LocalBaseURL, codec, replay, tracker, validator, clk)
+
+	clientID, err := codec.EncodeMCPClient(connection.MCPClient{
+		ClientName:   "Codex",
+		RedirectURIs: []string{"http://localhost:8080/cb"},
+		IssuedAt:     baseNow,
+	})
+	require.NoError(t, err)
+
+	verifier := strings.Repeat("a", 43)
+	sum := sha256.Sum256([]byte(verifier))
+	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
+
+	sess := connection.Session{
+		Connection: connection.Connection{
+			ProviderID:   connection.LocalID,
+			AccountID:    "dev",
+			AccountEmail: "dev@localhost",
+			Credentials:  "local-dev-user",
+		},
+		IssuedAt: baseNow,
+	}
+
+	codeVal, err := codec.EncodeMCPAuthCode(connection.MCPAuthCode{
+		ID:            "jti-family-replay",
+		Session:       sess,
+		ClientID:      clientID,
+		RedirectURI:   "http://localhost:8080/cb",
+		CodeChallenge: challenge,
+		Resource:      testutil.LocalBaseURL + "/mcp",
+		ExpiresAt:     baseNow.Add(connection.MCPAuthCodeLifetime),
+	})
+	require.NoError(t, err)
+
+	postForm := func(values url.Values) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/oauth/token", strings.NewReader(values.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		res := httptest.NewRecorder()
+		h.ExchangeToken(res, req)
+		return res
+	}
+
+	initRes := postForm(url.Values{
+		"grant_type":    {"authorization_code"},
+		"code":          {codeVal},
+		"redirect_uri":  {"http://localhost:8080/cb"},
+		"client_id":     {clientID},
+		"code_verifier": {verifier},
+	})
+	require.Equal(t, http.StatusOK, initRes.Code)
+	var pair1 tokenSuccessResponse
+	require.NoError(t, json.Unmarshal(initRes.Body.Bytes(), &pair1))
+
+	rotRes := postForm(url.Values{
+		"grant_type":    {"refresh_token"},
+		"refresh_token": {pair1.RefreshToken},
+		"client_id":     {clientID},
+	})
+	require.Equal(t, http.StatusOK, rotRes.Code)
+	var pair2 tokenSuccessResponse
+	require.NoError(t, json.Unmarshal(rotRes.Body.Bytes(), &pair2))
+
+	// Replaying generation 1 fails with invalid_grant and revokes the family.
+	replayOldRes := postForm(url.Values{
+		"grant_type":    {"refresh_token"},
+		"refresh_token": {pair1.RefreshToken},
+		"client_id":     {clientID},
+	})
+	assert.Equal(t, http.StatusBadRequest, replayOldRes.Code)
+	var replayErr oauthErrorResponse
+	require.NoError(t, json.Unmarshal(replayOldRes.Body.Bytes(), &replayErr))
+	assert.Equal(t, "invalid_grant", replayErr.Error)
+
+	// Legitimate generation 2 token is now also rejected because its family is revoked.
+	revokedRes := postForm(url.Values{
+		"grant_type":    {"refresh_token"},
+		"refresh_token": {pair2.RefreshToken},
+		"client_id":     {clientID},
+	})
+	assert.Equal(t, http.StatusBadRequest, revokedRes.Code)
+	var revokedErr oauthErrorResponse
+	require.NoError(t, json.Unmarshal(revokedRes.Body.Bytes(), &revokedErr))
+	assert.Equal(t, "invalid_grant", revokedErr.Error)
 }

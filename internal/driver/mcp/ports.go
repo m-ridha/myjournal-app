@@ -46,6 +46,11 @@ type ReplayStore interface {
 	Consume(id string, expiresAt time.Time, now time.Time) error
 }
 
+// RefreshTracker enforces single-use rotation and family revocation for MCP refresh tokens.
+type RefreshTracker interface {
+	Use(familyID string, generation int, expiresAt time.Time, now time.Time) error
+}
+
 type storeAuthorizer interface {
 	Authorize(context.Context) error
 }

@@ -30,12 +30,13 @@ func NewRouter(
 	serviceFactory ServiceFactory,
 	validator ProviderValidator,
 	replay ReplayStore,
+	refreshTracker RefreshTracker,
 	ipLimiter *IPLimiter,
 	userLimiter *UserLimiter,
 	clk journal.Clock,
 	webHandler http.Handler,
 ) http.Handler {
-	oauthHandler := NewOAuthHandler(cfg.BaseURL, codec, replay, validator, clk)
+	oauthHandler := NewOAuthHandler(cfg.BaseURL, codec, replay, refreshTracker, validator, clk)
 	mcpServer := NewServer(cfg.BaseURL, cfg.Version, codec, catalog, serviceFactory, userLimiter, clk)
 
 	r := chi.NewRouter()
@@ -47,7 +48,7 @@ func NewRouter(
 			machine.Get("/oauth-protected-resource/mcp", oauthHandler.ProtectedResourceMetadata)
 			machine.Get("/oauth-authorization-server", oauthHandler.AuthorizationServerMetadata)
 		})
-		wk.MethodNotAllowed(methodNotAllowedHandler(wk))
+		wk.MethodNotAllowed(methodNotAllowedHandler(r))
 		wk.NotFound(delegateHandler(webHandler))
 	})
 
@@ -65,7 +66,7 @@ func NewRouter(
 			machine.Post("/register", oauthHandler.RegisterClient)
 			machine.Post("/token", oauthHandler.ExchangeToken)
 		})
-		oa.MethodNotAllowed(methodNotAllowedHandler(oa))
+		oa.MethodNotAllowed(methodNotAllowedHandler(r))
 		oa.NotFound(delegateHandler(webHandler))
 	})
 

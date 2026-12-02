@@ -3,7 +3,9 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -71,28 +73,30 @@ type tokenSuccessResponse struct {
 // OAuthHandler serves RFC 9728/8414 metadata, stateless Dynamic Client Registration,
 // and OAuth 2.1 authorization_code / refresh_token exchanges.
 type OAuthHandler struct {
-	baseURL     string
-	resourceURL string
-	codec       Codec
-	replay      ReplayStore
-	validator   ProviderValidator
-	now         func() time.Time
+	baseURL        string
+	resourceURL    string
+	codec          Codec
+	replay         ReplayStore
+	refreshTracker RefreshTracker
+	validator      ProviderValidator
+	now            func() time.Time
 }
 
 // NewOAuthHandler constructs the OAuth 2.1 endpoint handler using the startup APP_BASE_URL.
-func NewOAuthHandler(baseURL string, codec Codec, replay ReplayStore, validator ProviderValidator, clk journal.Clock) *OAuthHandler {
+func NewOAuthHandler(baseURL string, codec Codec, replay ReplayStore, refreshTracker RefreshTracker, validator ProviderValidator, clk journal.Clock) *OAuthHandler {
 	normalized := strings.TrimRight(baseURL, "/")
 	now := time.Now
 	if clk != nil {
 		now = clk.Now
 	}
 	return &OAuthHandler{
-		baseURL:     normalized,
-		resourceURL: normalized + "/mcp",
-		codec:       codec,
-		replay:      replay,
-		validator:   validator,
-		now:         now,
+		baseURL:        normalized,
+		resourceURL:    normalized + "/mcp",
+		codec:          codec,
+		replay:         replay,
+		refreshTracker: refreshTracker,
+		validator:      validator,
+		now:            now,
 	}
 }
 
@@ -177,6 +181,10 @@ func (h *OAuthHandler) RegisterClient(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		writeOAuthError(w, http.StatusInternalServerError, "server_error", "unable to register client")
+		return
+	}
+	if len(clientID) > connection.MaxMCPClientIDBytes {
+		writeOAuthError(w, http.StatusBadRequest, "invalid_client_metadata", "client registration exceeds maximum size")
 		return
 	}
 
@@ -273,7 +281,13 @@ func (h *OAuthHandler) exchangeAuthorizationCode(w http.ResponseWriter, form url
 		return
 	}
 
-	h.issueTokenPair(w, authCode.Session, authCode.ClientID, authCode.Resource, now)
+	familyID, err := randomTokenFamilyID()
+	if err != nil {
+		writeOAuthError(w, http.StatusInternalServerError, "server_error", "unable to issue refresh family")
+		return
+	}
+
+	h.issueTokenPair(w, authCode.Session, authCode.ClientID, authCode.Resource, familyID, 1, now)
 }
 
 func (h *OAuthHandler) exchangeRefreshToken(w http.ResponseWriter, ctx context.Context, form url.Values) {
@@ -307,6 +321,10 @@ func (h *OAuthHandler) exchangeRefreshToken(w http.ResponseWriter, ctx context.C
 		writeOAuthError(w, http.StatusInternalServerError, "server_error", "provider validator unavailable")
 		return
 	}
+	if h.refreshTracker == nil {
+		writeOAuthError(w, http.StatusInternalServerError, "server_error", "refresh token tracker unavailable")
+		return
+	}
 
 	if err := h.validator.ValidateRefreshGrant(ctx, refresh.Session); err != nil {
 		if errors.Is(err, journal.ErrUnavailable) || errors.Is(err, context.DeadlineExceeded) {
@@ -317,10 +335,19 @@ func (h *OAuthHandler) exchangeRefreshToken(w http.ResponseWriter, ctx context.C
 		return
 	}
 
-	h.issueTokenPair(w, refresh.Session, refresh.ClientID, refresh.Resource, now)
+	if err := h.refreshTracker.Use(refresh.FamilyID, refresh.Generation, connection.BoundRefreshExpiry(refresh.Session.IssuedAt), now); err != nil {
+		if errors.Is(err, ErrReplayCapacity) {
+			writeOAuthError(w, http.StatusServiceUnavailable, "temporarily_unavailable", "refresh token tracker at capacity")
+			return
+		}
+		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "refresh token already used or revoked")
+		return
+	}
+
+	h.issueTokenPair(w, refresh.Session, refresh.ClientID, refresh.Resource, refresh.FamilyID, refresh.Generation+1, now)
 }
 
-func (h *OAuthHandler) issueTokenPair(w http.ResponseWriter, session connection.Session, clientID, resource string, now time.Time) {
+func (h *OAuthHandler) issueTokenPair(w http.ResponseWriter, session connection.Session, clientID, resource, familyID string, generation int, now time.Time) {
 	accessExpiry := connection.BoundAccessExpiry(session.IssuedAt, now)
 	if !accessExpiry.After(now) {
 		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "session has expired")
@@ -339,9 +366,11 @@ func (h *OAuthHandler) issueTokenPair(w http.ResponseWriter, session connection.
 	}
 
 	refreshToken, err := h.codec.EncodeMCPRefreshToken(connection.MCPRefreshToken{
-		Session:  session,
-		ClientID: clientID,
-		Resource: resource,
+		Session:    session,
+		ClientID:   clientID,
+		Resource:   resource,
+		FamilyID:   familyID,
+		Generation: generation,
 	})
 	if err != nil {
 		writeOAuthError(w, http.StatusInternalServerError, "server_error", "unable to issue refresh token")
@@ -359,6 +388,14 @@ func (h *OAuthHandler) issueTokenPair(w http.ResponseWriter, session connection.
 		ExpiresIn:    expiresIn,
 		RefreshToken: refreshToken,
 	})
+}
+
+func randomTokenFamilyID() (string, error) {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(raw[:]), nil
 }
 
 func validateRegistrationGrants(grants []string) ([]string, bool) {

@@ -60,6 +60,7 @@ func TestNewRouterRoutingSecurityAndDelegation(t *testing.T) {
 		factory,
 		validator,
 		replay,
+		NewRefreshTracker(),
 		ipLimiter,
 		userLimiter,
 		clk,
@@ -114,6 +115,19 @@ func TestNewRouterRoutingSecurityAndDelegation(t *testing.T) {
 	assert.Equal(t, http.StatusMethodNotAllowed, mcpGetRes.Code)
 	assert.Equal(t, http.MethodPost, mcpGetRes.Header().Get("Allow"))
 
+	// Method mismatch on /oauth/* and /.well-known/* returns 405 with populated Allow headers.
+	tokenGet := httptest.NewRequest(http.MethodGet, "/oauth/token", nil)
+	tokenGetRes := httptest.NewRecorder()
+	router.ServeHTTP(tokenGetRes, tokenGet)
+	assert.Equal(t, http.StatusMethodNotAllowed, tokenGetRes.Code)
+	assert.Equal(t, []string{http.MethodPost}, tokenGetRes.Header().Values("Allow"))
+
+	metaPost := httptest.NewRequest(http.MethodPost, "/.well-known/oauth-authorization-server", nil)
+	metaPostRes := httptest.NewRecorder()
+	router.ServeHTTP(metaPostRes, metaPost)
+	assert.Equal(t, http.StatusMethodNotAllowed, metaPostRes.Code)
+	assert.Contains(t, metaPostRes.Header().Values("Allow"), http.MethodGet)
+
 	assert.Contains(t, webPaths, "GET /help")
 	assert.Contains(t, webPaths, "GET /oauth/authorize")
 }
@@ -142,6 +156,7 @@ func TestNewRouterPanicRecoveryAndQueryFreeLogs(t *testing.T) {
 		panickingFactory,
 		NewProviderValidator(registry),
 		NewReplayStore(),
+		NewRefreshTracker(),
 		ipLimiter,
 		NewUserLimiter(clk),
 		clk,

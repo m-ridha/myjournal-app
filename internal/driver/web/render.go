@@ -96,6 +96,7 @@ type pageData struct {
 	MCPClientName      string
 	MCPRedirectHost    string
 	MCPResource        string
+	MCPAuthorizeNonce  string
 	MCPError           bool
 	Locale             string
 	Messages           string

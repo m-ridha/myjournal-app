@@ -2,6 +2,7 @@ package web
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"net/http"
@@ -97,6 +98,12 @@ func registerMCPAuthorizeRoutes(r chi.Router, cfg Options, mcpCodec authsession.
 			return
 		}
 
+		submittedTx := req.PostForm["tx"]
+		if len(submittedTx) != 1 || submittedTx[0] == "" || subtle.ConstantTimeCompare([]byte(submittedTx[0]), []byte(tx.Nonce)) != 1 {
+			renderer.renderMCPError(w, http.StatusBadRequest)
+			return
+		}
+
 		actions := req.PostForm["action"]
 		if len(actions) != 1 || (actions[0] != "approve" && actions[0] != "deny") {
 			renderer.renderMCPError(w, http.StatusBadRequest)
@@ -119,12 +126,11 @@ func registerMCPAuthorizeRoutes(r chi.Router, cfg Options, mcpCodec authsession.
 			return
 		}
 
-		var rawJTI [16]byte
-		if _, err := rand.Read(rawJTI[:]); err != nil {
+		jti, err := randomMCPToken()
+		if err != nil {
 			renderer.renderMCPError(w, http.StatusInternalServerError)
 			return
 		}
-		jti := base64.RawURLEncoding.EncodeToString(rawJTI[:])
 
 		code, err := mcpCodec.EncodeMCPAuthCode(provider.MCPAuthCode{
 			ID:            jti,
@@ -179,12 +185,18 @@ func resolveAuthorizeTx(r *http.Request, mcpCodec authsession.MCPAuthorizeCodec,
 			return provider.MCPAuthorizeTx{}, provider.MCPClient{}, true, errInvalidMCPAuthorize
 		}
 
+		nonce, err := randomMCPToken()
+		if err != nil {
+			return provider.MCPAuthorizeTx{}, provider.MCPClient{}, true, err
+		}
+
 		tx := provider.MCPAuthorizeTx{
 			ClientID:      clientID,
 			RedirectURI:   redirectURI,
 			State:         state,
 			CodeChallenge: codeChallenge,
 			Resource:      resource,
+			Nonce:         nonce,
 			IssuedAt:      now,
 		}
 		client, err := validateAuthorizeTx(tx, mcpCodec, baseURL, expectedResource, now)
@@ -209,7 +221,7 @@ func validateAuthorizeTx(tx provider.MCPAuthorizeTx, mcpCodec authsession.MCPAut
 	if baseURL == "" || !tx.ValidAt(now) {
 		return provider.MCPClient{}, errInvalidMCPAuthorize
 	}
-	if len(tx.ClientID) == 0 || len(tx.ClientID) > authsession.MaxMCPAuthorizeParams {
+	if len(tx.ClientID) == 0 || len(tx.ClientID) > provider.MaxMCPClientIDBytes {
 		return provider.MCPClient{}, errInvalidMCPAuthorize
 	}
 	if len(tx.State) == 0 || len(tx.State) > maxMCPStateBytes || !utf8.ValidString(tx.State) || strings.ContainsAny(tx.State, "\r\n\x00") {
@@ -315,14 +327,23 @@ func (renderer *Renderer) renderMCPConsent(w http.ResponseWriter, current provid
 		accountName = current.AccountID
 	}
 	renderer.renderPage(w, pageData{
-		TitleKey:        "oauthConsent.title",
-		DescriptionKey:  "oauthConsent.description",
-		Page:            "oauth_consent",
-		SignedIn:        true,
-		AccountName:     accountName,
-		DraftScope:      authsession.DraftScope(current),
-		MCPClientName:   renderer.mcpClientDisplayName(client),
-		MCPRedirectHost: redirectOrigin(tx.RedirectURI),
-		MCPResource:     tx.Resource,
+		TitleKey:          "oauthConsent.title",
+		DescriptionKey:    "oauthConsent.description",
+		Page:              "oauth_consent",
+		SignedIn:          true,
+		AccountName:       accountName,
+		DraftScope:        authsession.DraftScope(current),
+		MCPClientName:     renderer.mcpClientDisplayName(client),
+		MCPRedirectHost:   redirectOrigin(tx.RedirectURI),
+		MCPResource:       tx.Resource,
+		MCPAuthorizeNonce: tx.Nonce,
 	})
+}
+
+func randomMCPToken() (string, error) {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(raw[:]), nil
 }

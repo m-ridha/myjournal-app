@@ -68,3 +68,27 @@ func TestMemoryReplayStoreConcurrentSingleUse(t *testing.T) {
 	assert.Equal(t, int32(1), successes.Load())
 	assert.Equal(t, int32(workers-1), replayed.Load())
 }
+
+func TestMemoryRefreshTrackerRotationReplayRevocationAndCapacity(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	tracker := NewRefreshTracker()
+	exp := now.Add(time.Hour)
+
+	require.NoError(t, tracker.Use("fam-1", 1, exp, now))
+	require.NoError(t, tracker.Use("fam-1", 2, exp, now.Add(time.Minute)))
+
+	// Replaying generation 1 revokes the entire family, blocking generation 3 too.
+	require.ErrorIs(t, tracker.Use("fam-1", 1, exp, now.Add(2*time.Minute)), ErrRefreshTokenReplayed)
+	require.ErrorIs(t, tracker.Use("fam-1", 3, exp, now.Add(3*time.Minute)), ErrRefreshTokenReplayed)
+
+	// Empty family, invalid generation, or already-expired bounds fail closed.
+	require.ErrorIs(t, tracker.Use("", 1, exp, now), ErrRefreshTokenReplayed)
+	require.ErrorIs(t, tracker.Use("fam-2", 0, exp, now), ErrRefreshTokenReplayed)
+	require.ErrorIs(t, tracker.Use("fam-2", 1, now, now), ErrRefreshTokenReplayed)
+
+	bounded := NewRefreshTrackerWithLimit(1)
+	require.NoError(t, bounded.Use("cap-1", 1, now.Add(10*time.Second), now))
+	require.ErrorIs(t, bounded.Use("cap-2", 1, exp, now.Add(5*time.Second)), ErrReplayCapacity)
+	// Expired family is purged so new family fits.
+	require.NoError(t, bounded.Use("cap-2", 1, exp, now.Add(10*time.Second)))
+}

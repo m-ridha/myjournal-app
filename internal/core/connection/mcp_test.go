@@ -29,6 +29,7 @@ func TestValidateRedirectURI(t *testing.T) {
 		"http://example.com/cb",
 		"https://127.0.0.1/cb",
 		"https://93.184.216.34/cb",
+		"https://[fe80::1%25eth0]/cb",
 		"https://user:pass@claude.ai/cb",
 		"https://claude.ai/cb#fragment",
 		"https://claude.ai/" + strings.Repeat("a", MaxMCPRedirectURIBytes),
@@ -62,4 +63,32 @@ func TestMCPTokenLifetimesCapAtSessionExpiry(t *testing.T) {
 
 	early := issuedAt.Add(10 * time.Minute)
 	assert.Equal(t, early.Add(MCPAccessTokenLifetime), BoundAccessExpiry(issuedAt, early))
+}
+
+func TestMCPTokenValidationRequiresNonceAndFamily(t *testing.T) {
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	tx := MCPAuthorizeTx{
+		ClientID:      "client-1",
+		RedirectURI:   "https://claude.ai/api/mcp/auth_callback",
+		CodeChallenge: strings.Repeat("a", 43),
+		IssuedAt:      now,
+	}
+	assert.False(t, tx.ValidAt(now))
+	tx.Nonce = "nonce-1"
+	assert.True(t, tx.ValidAt(now))
+
+	session := Session{
+		Connection: Connection{ProviderID: "google", AccountID: "acct-1"},
+		IssuedAt:   now,
+	}
+	refresh := MCPRefreshToken{
+		Session:  session,
+		ClientID: "client-1",
+	}
+	assert.False(t, refresh.ValidAt(now))
+	refresh.FamilyID = "fam-1"
+	refresh.Generation = 0
+	assert.False(t, refresh.ValidAt(now))
+	refresh.Generation = 1
+	assert.True(t, refresh.ValidAt(now))
 }

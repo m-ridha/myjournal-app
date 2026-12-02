@@ -75,6 +75,7 @@ internal/driver/web/architecture_canary.go web github.com/modelcontextprotocol/g
 internal/driver/web/architecture_canary.go web golang.org/x/time/rate
 internal/driver/mcp/architecture_canary.go mcp myjournal-app/internal/driven/provider/local
 internal/driver/mcp/architecture_canary.go mcp myjournal-app/internal/config
+internal/driver/mcp/architecture_canary.go mcp myjournal-app/internal/driver/web/handler
 internal/driver/mcp/architectureprobe/architecture_canary.go architectureprobe myjournal-app/internal/driven/session
 internal/driver/mcp/architectureprobe/architecture_canary.go architectureprobe myjournal-app/internal/config
 CASES
