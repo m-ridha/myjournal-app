@@ -211,6 +211,7 @@ func main() {
             self.assertEqual(service["deploy"]["multiRegionConfig"], {"asia-southeast1-eqsg3a": {"numReplicas": 1}})
             self.assertEqual(service["deploy"]["healthcheckPath"], "/healthz")
             self.assertEqual(service["deploy"]["healthcheckTimeout"], 300)
+            self.assertEqual(service["deploy"]["limitOverride"], {"containers": {"cpu": 2, "memoryBytes": 2000000000}})
             self.assertEqual(service["deploy"]["restartPolicyMaxRetries"], 3)
             for key in context:
                 with self.subTest(key=key):
