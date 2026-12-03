@@ -61,6 +61,6 @@ func registerDiscoveryRoutes(r chi.Router, baseURL string) {
 	})
 	r.Get("/robots.txt", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		_, _ = w.Write([]byte("User-agent: *\nAllow: /\n\nSitemap: " + baseURL + "/sitemap.xml\n"))
+		_, _ = w.Write([]byte("User-agent: *\nAllow: /\nDisallow: /mcp\nDisallow: /oauth/\n\nSitemap: " + baseURL + "/sitemap.xml\n"))
 	})
 }

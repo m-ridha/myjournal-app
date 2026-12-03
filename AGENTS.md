@@ -59,7 +59,7 @@ Read the relevant guide before changing these behaviors:
 - Keep fixed 30-day session age, ten-minute pending-login state/PKCE/nonce, same-account omitted-refresh preservation and startup HTTPS/Secure-cookie checks. Reconnection preserves text and drafts across token refresh or expiry.
 - Preserve same-origin protections/CSP, safe text rendering, external local scripts, host-only configured-origin HSTS and query-free logs. Never log/commit credentials, tokens, codes, callback queries, cookies, account claims or journal content. Never request decrypted Railway variables.
 - Cache freshness, singleflight bounds and warming remain optional performance policy, not atomicity guarantees. Never seed snapshots from potentially out-of-order save acknowledgements. Drain HTTP and join warming before cache cleanup.
-- Preserve EN/ID flat locale keys, accessible theme-aware assets, keyboard/live-region behavior and latest-request-only calendar rendering. Keep theme controls in the header, Monday week start and current product non-goals.
+- Preserve EN/ID flat locale keys, accessible theme-aware assets, keyboard/live-region behavior and latest-request-only calendar rendering. Keep theme controls in the header, Sunday week start and current product non-goals.
 
 ## Google and releases
 

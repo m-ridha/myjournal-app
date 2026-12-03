@@ -15,6 +15,7 @@ Contributor instructions are in [AGENTS.md](AGENTS.md). See [requirements](docs/
 - Previews for your latest 10 entries, calendar navigation with a month/year picker for older notes, light/dark themes and account settings.
 - Google sign-in and Drive storage, with a local provider for development.
 - English and Bahasa Indonesia interfaces, selectable from the header or Settings, including before sign-in. Your choice stays in this browser after sign-out; English is the default.
+- Optional remote MCP server at `/mcp` with OAuth 2.1 + PKCE so authorized AI agents can list, read, check calendar dates, save, and trash entries using your existing Google Drive permission.
 
 The app is online-only. Browser drafts provide recovery rather than offline synchronization. Checksum comparisons are non-atomic; simultaneous external Drive edits are unsupported. See [deployment limitations](docs/development/status.md#accepted-technical-limits) for deployment and writer constraints.
 
@@ -71,7 +72,7 @@ make run
 
 Run `make test-architecture` separately from other checks because it temporarily adds forbidden imports. `make run` stays running until you stop it; use Ctrl+C to stop your development server. Alternatively, after setting up `.env`, `make run` alone starts the app using the committed generated code.
 
-Open <http://localhost:3030/> and use the local sign-in. Health is available at <http://localhost:3030/healthz>. `make run` loads `.env`; `go run ./cmd/app` does not. Keep `PORT` and `APP_BASE_URL` aligned. Local-provider and Google test-mode servers bind only to loopback; production Google deployments listen on all interfaces.
+Open <http://localhost:3030/> and use the local sign-in (or connect MCP clients to <http://localhost:3030/mcp> using the same `PROVIDERS=local` flow). Health is available at <http://localhost:3030/healthz>. `make run` loads `.env`; `go run ./cmd/app` does not. Keep `PORT` and `APP_BASE_URL` aligned. Local-provider and Google test-mode servers bind only to loopback; production Google deployments listen on all interfaces.
 
 `make generate` runs OpenAPI, Wire and Mockery generation. Generated files are committed; inspect generated diffs before committing. Run `make generate-mocks` after changing mocked interfaces or `.mockery.yml`.
 
@@ -96,7 +97,7 @@ The testing guide also covers editor recovery and manual UI checks. PR creation 
 
 ## Architecture
 
-`internal/core/journal` owns domain rules and storage/clock ports. Local and Google providers implement adapters; the web layer handles REST APIs under `/api/v1` and browser pages. `cmd/app` composes dependencies with Wire. Embedded assets use `html/template`, local CSS, scripts and SVGs. See AGENTS.md for boundaries and durable conventions.
+`internal/core/journal` owns domain rules and storage/clock ports. Local and Google providers implement adapters; `internal/driver/mcp` mounts the stateless MCP and OAuth 2.1 endpoints above `internal/driver/web`, which handles REST APIs under `/api/v1`, browser pages, and the `/oauth/authorize` consent UI. `cmd/app` composes dependencies with Wire. Embedded assets use `html/template`, local CSS, scripts and SVGs. See [AGENTS.md](AGENTS.md) and [architecture](docs/development/architecture.md) for boundaries and durable conventions.
 
 ## Google integration testing
 
