@@ -13,7 +13,7 @@ import (
 
 func setConfigEnvironment(t *testing.T) {
 	t.Helper()
-	for _, key := range []string{"APP_BASE_URL", "PORT", "LOG_LEVEL", "SESSION_KEY", "COOKIE_SECURE", "PROVIDERS", "LOCAL_DATA_DIR", "GOOGLE_TEST_MODE"} {
+	for _, key := range []string{"APP_BASE_URL", "PORT", "LOG_LEVEL", "SESSION_KEY", "COOKIE_SECURE", "PROVIDERS", "LOCAL_DATA_DIR", "GOOGLE_TEST_MODE", "PROXY_IP_SOURCE"} {
 		previous, existed := os.LookupEnv(key)
 		if err := os.Unsetenv(key); err != nil {
 			t.Fatalf("Unsetenv(%s) error = %v", key, err)
@@ -135,5 +135,26 @@ func TestGoogleTestModeConfiguration(t *testing.T) {
 	t.Setenv("GOOGLE_TEST_MODE", "invalid")
 	if _, err := Load(); err == nil {
 		t.Fatal("invalid test mode accepted")
+	}
+}
+
+func TestProxyIPSourceValidation(t *testing.T) {
+	validSources := []string{"", ProxyIPNone, ProxyIPRightmostXFF, ProxyIPCFHeader, ProxyIPTrueClientIP, ProxyIPXRealIP}
+	for _, src := range validSources {
+		t.Run("valid_"+src, func(t *testing.T) {
+			setConfigEnvironment(t)
+			t.Setenv("SESSION_KEY", validConfig().SessionKey)
+			t.Setenv("PROXY_IP_SOURCE", src)
+			cfg, err := Load()
+			require.NoError(t, err)
+			require.NoError(t, cfg.Validate())
+		})
+	}
+	for _, src := range []string{"leftmost-xff", "header:X-Forwarded-For", "bogus"} {
+		t.Run("invalid_"+src, func(t *testing.T) {
+			cfg := validConfig()
+			cfg.ProxyIPSource = src
+			assert.Error(t, cfg.Validate())
+		})
 	}
 }

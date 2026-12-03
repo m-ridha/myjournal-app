@@ -96,7 +96,22 @@ func (s *Server) CompleteProviderLogin(w http.ResponseWriter, r *http.Request, p
 		return
 	}
 	http.SetCookie(w, authsession.Cookie(encoded, stored.IssuedAt, s.cfg.CookieSecure))
-	http.Redirect(w, r, "/", http.StatusFound)
+	http.Redirect(w, r, s.loginRedirectTarget(w, r), http.StatusFound)
+}
+
+func (s *Server) loginRedirectTarget(w http.ResponseWriter, r *http.Request) string {
+	if s.cfg.MCPAuthorizeCodec == nil {
+		return "/"
+	}
+	tx, present, err := authsession.ReadMCPAuthorizeTx(r, s.cfg.MCPAuthorizeCodec, s.now())
+	if !present {
+		return "/"
+	}
+	if err != nil || !tx.ValidAt(s.now()) {
+		authsession.ClearMCPAuthorizeTx(w, s.cfg.CookieSecure)
+		return "/"
+	}
+	return "/oauth/authorize"
 }
 
 func (s *Server) clearSessionCookie(w http.ResponseWriter) {

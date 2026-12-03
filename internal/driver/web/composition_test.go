@@ -21,7 +21,8 @@ func newTestRouter(cfg config.Config, registry *provider.Registry, clk journal.C
 		panic(err)
 	}
 	origin, _ := url.Parse(cfg.BaseURL)
-	return NewRouter(Options{BaseURL: cfg.BaseURL, Session: handler.Options{Codec: session.NewCodec(cfg.SessionKey), CookieSecure: cfg.CookieSecure}, HTTPS: origin != nil && origin.Scheme == "https"}, registry, clk, factory, renderer, provider.NewService(registry, clk, rand.Reader))
+	codec := session.NewCodec(cfg.SessionKey)
+	return NewRouter(Options{BaseURL: cfg.BaseURL, Session: handler.Options{Codec: codec, MCPAuthorizeCodec: codec, CookieSecure: cfg.CookieSecure}, MCPAuthorizeCodec: codec, HTTPS: origin != nil && origin.Scheme == "https"}, registry, clk, factory, renderer, provider.NewService(registry, clk, rand.Reader))
 }
 func testRenderer(t *testing.T) *Renderer {
 	t.Helper()

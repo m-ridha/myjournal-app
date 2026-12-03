@@ -1668,3 +1668,18 @@ html[data-theme="dark"] .icon-moon {
     padding: 1rem 1.125rem;
   }
 }
+
+.mj-consent-page dt {
+  flex-shrink: 0;
+}
+
+.mj-consent-list {
+  margin: 0.75rem 0 1rem;
+  padding-inline-start: 1.5rem;
+  max-width: 65ch;
+  color: var(--mj-text);
+}
+
+.mj-consent-list li + li {
+  margin-top: 0.4rem;
+}

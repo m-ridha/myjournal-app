@@ -49,7 +49,7 @@ func (c Catalog) FormatDate(date time.Time) string {
 	case "en":
 		return fmt.Sprintf("%s, %s %s %d", c.Text(fmt.Sprintf("date.weekday.%d", date.Weekday())), c.Text(fmt.Sprintf("date.month.%d", date.Month())), ordinalDay(date.Day()), date.Year())
 	case "id":
-		return fmt.Sprintf("%s, %02d %s %d", c.Text(fmt.Sprintf("date.weekday.%d", date.Weekday())), date.Day(), c.Text(fmt.Sprintf("date.month.%d", date.Month())), date.Year())
+		return fmt.Sprintf("%s, %d %s %d", c.Text(fmt.Sprintf("date.weekday.%d", date.Weekday())), date.Day(), c.Text(fmt.Sprintf("date.month.%d", date.Month())), date.Year())
 	default:
 		return date.Format(defaultDateLayout)
 	}

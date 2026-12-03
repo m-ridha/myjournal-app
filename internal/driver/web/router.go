@@ -84,7 +84,15 @@ func newLocaleRouter(cfg Options, registry provider.Catalog, clk journal.Clock, 
 	}
 
 	// API routes
-	apiHandler := handler.New(cfg.Session, registry, serviceFactory, renderer.catalog, clk, connections)
+	sessionCfg := cfg.Session
+	mcpCodec := cfg.MCPAuthorizeCodec
+	if mcpCodec == nil {
+		mcpCodec = sessionCfg.MCPAuthorizeCodec
+	}
+	if sessionCfg.MCPAuthorizeCodec == nil {
+		sessionCfg.MCPAuthorizeCodec = mcpCodec
+	}
+	apiHandler := handler.New(sessionCfg, registry, serviceFactory, renderer.catalog, clk, connections)
 	api.HandlerWithOptions(apiHandler, api.ChiServerOptions{
 		BaseRouter: r,
 		ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, _ error) {
@@ -94,6 +102,7 @@ func newLocaleRouter(cfg Options, registry provider.Catalog, clk journal.Clock, 
 
 	registerDiscoveryRoutes(r, cfg.BaseURL)
 	registerLanguageRoute(r, cfg, renderer)
+	registerMCPAuthorizeRoutes(r, cfg, mcpCodec, registry, clk, renderer)
 
 	// Web routes
 	r.Get("/", func(w http.ResponseWriter, r *http.Request) {

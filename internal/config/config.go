@@ -23,7 +23,17 @@ type Config struct {
 	GoogleTestMode     bool
 	GoogleClientID     string
 	GoogleClientSecret string
+	ProxyIPSource      string
 }
+
+// Allowed values for ProxyIPSource.
+const (
+	ProxyIPNone         = "none"
+	ProxyIPRightmostXFF = "rightmost-xff"
+	ProxyIPCFHeader     = "header:CF-Connecting-IP"
+	ProxyIPTrueClientIP = "header:True-Client-IP"
+	ProxyIPXRealIP      = "header:X-Real-IP"
+)
 
 func Load() (Config, error) {
 	cfg := Config{
@@ -35,6 +45,7 @@ func Load() (Config, error) {
 		CookieSecure:       false,
 		Providers:          provider.LocalID,
 		LocalDataDir:       "./.devdata",
+		ProxyIPSource:      ProxyIPNone,
 	}
 
 	if v, ok := os.LookupEnv("APP_BASE_URL"); ok {
@@ -72,6 +83,9 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("GOOGLE_TEST_MODE must be true or false")
 		}
 		cfg.GoogleTestMode = enabled
+	}
+	if v, ok := os.LookupEnv("PROXY_IP_SOURCE"); ok {
+		cfg.ProxyIPSource = strings.TrimSpace(v)
 	}
 	return cfg, nil
 }
@@ -111,6 +125,11 @@ func (c Config) Validate() error {
 		default:
 			return fmt.Errorf("PROVIDERS contains an unsupported provider")
 		}
+	}
+	switch c.ProxyIPSource {
+	case "", ProxyIPNone, ProxyIPRightmostXFF, ProxyIPCFHeader, ProxyIPTrueClientIP, ProxyIPXRealIP:
+	default:
+		return fmt.Errorf("PROXY_IP_SOURCE must be none, rightmost-xff, or an allowlisted header source")
 	}
 	return nil
 }

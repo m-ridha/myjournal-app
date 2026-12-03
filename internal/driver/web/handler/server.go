@@ -15,8 +15,9 @@ import (
 
 // Options contains only browser-session transport configuration.
 type Options struct {
-	Codec        authsession.Codec
-	CookieSecure bool
+	Codec             authsession.Codec
+	MCPAuthorizeCodec authsession.MCPAuthorizeCodec
+	CookieSecure      bool
 }
 
 // JournalService is the journal use-case contract consumed by HTTP handlers.

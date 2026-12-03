@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
@@ -214,6 +215,103 @@ func TestLoginFailureContentNegotiation(t *testing.T) {
 			if w.Code != http.StatusUnauthorized || !strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") {
 				t.Fatalf("status=%d type=%q", w.Code, w.Header().Get("Content-Type"))
 			}
+		})
+	}
+}
+
+func TestCompleteProviderLoginMCPAuthorizeRedirect(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	codec := session.NewCodec("test-key")
+	validTx := provider.MCPAuthorizeTx{
+		ClientID:      "client-1",
+		RedirectURI:   "https://client.example/cb",
+		State:         "state-1",
+		CodeChallenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+		Resource:      "https://myjournal.ink/mcp",
+		Nonce:         "nonce-1",
+		IssuedAt:      now,
+	}
+	validCookieValue, err := codec.EncodeMCPAuthorizeTx(validTx)
+	require.NoError(t, err)
+	expiredTx := validTx
+	expiredTx.IssuedAt = now.Add(-provider.LoginLifetime)
+	expiredCookieValue, err := codec.EncodeMCPAuthorizeTx(expiredTx)
+	require.NoError(t, err)
+	wrongPurposeValue, err := codec.Encode(provider.Session{
+		Connection: provider.Connection{ProviderID: "local", AccountID: "dev"},
+		IssuedAt:   now,
+	})
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name           string
+		requiresFlow   bool
+		mcpCookie      string
+		wantLocation   string
+		wantClearedMCP bool
+	}{
+		{name: "no mcp cookie", requiresFlow: false, wantLocation: "/"},
+		{name: "local with valid mcp cookie", requiresFlow: false, mcpCookie: validCookieValue, wantLocation: "/oauth/authorize"},
+		{name: "google with valid mcp cookie", requiresFlow: true, mcpCookie: validCookieValue, wantLocation: "/oauth/authorize"},
+		{name: "expired mcp cookie cleared", requiresFlow: false, mcpCookie: expiredCookieValue, wantLocation: "/", wantClearedMCP: true},
+		{name: "wrong purpose mcp cookie cleared", requiresFlow: false, mcpCookie: wrongPurposeValue, wantLocation: "/", wantClearedMCP: true},
+		{name: "tampered mcp cookie cleared", requiresFlow: false, mcpCookie: "tampered", wantLocation: "/", wantClearedMCP: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newMockProvider(t)
+			p.EXPECT().ID().Return("test")
+			p.EXPECT().RequiresLoginFlow().Return(tc.requiresFlow)
+			p.EXPECT().Complete(mock.Anything, mock.Anything).Return(provider.Connection{ProviderID: "test", AccountID: "acct-1"}, nil).Once()
+
+			s := &Server{
+				cfg:      Options{Codec: codec, MCPAuthorizeCodec: codec, CookieSecure: true},
+				registry: provider.NewRegistry(p),
+				now:      func() time.Time { return now },
+			}
+			s.connections = provider.NewService(s.registry, testClock(s.now), rand.Reader)
+
+			target := "/api/v1/auth/test/callback"
+			params := api.CompleteProviderLoginParams{}
+			var loginCookie *http.Cookie
+			if tc.requiresFlow {
+				flow, flowErr := provider.NewLoginFlow("test", now, rand.Reader)
+				require.NoError(t, flowErr)
+				encodedFlow, flowErr := codec.EncodeLoginFlow(flow)
+				require.NoError(t, flowErr)
+				loginCookie = &http.Cookie{Name: authsession.LoginCookieName, Value: encodedFlow}
+				code, state := "auth-code", flow.State
+				params = api.CompleteProviderLoginParams{Code: &code, State: &state}
+				target += "?code=auth-code&state=" + url.QueryEscape(flow.State)
+			}
+
+			r := httptest.NewRequest(http.MethodGet, target, nil)
+			if loginCookie != nil {
+				r.AddCookie(loginCookie)
+			}
+			if tc.mcpCookie != "" {
+				r.AddCookie(&http.Cookie{Name: authsession.MCPAuthCookieName, Value: tc.mcpCookie})
+			}
+
+			w := httptest.NewRecorder()
+			s.CompleteProviderLogin(w, r, "test", params)
+
+			assert.Equal(t, http.StatusFound, w.Code)
+			assert.Equal(t, tc.wantLocation, w.Header().Get("Location"))
+
+			var hasSession, clearedMCP bool
+			for _, c := range w.Result().Cookies() {
+				if c.Name == authsession.CookieName && c.Value != "" {
+					hasSession = true
+				}
+				if c.Name == authsession.MCPAuthCookieName {
+					assert.Equal(t, -1, c.MaxAge)
+					assert.Empty(t, c.Value)
+					assert.True(t, c.Secure)
+					clearedMCP = true
+				}
+			}
+			assert.True(t, hasSession)
+			assert.Equal(t, tc.wantClearedMCP, clearedMCP)
 		})
 	}
 }

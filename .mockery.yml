@@ -18,6 +18,20 @@ packages:
           - dir: internal/driver/web/authsession
           - dir: internal/driver/web/handler
             pkgname: handler
+      MCPAuthorizeCodec:
+        configs:
+          - dir: internal/driver/web/authsession
+          - dir: internal/driver/web/handler
+            pkgname: handler
+          - dir: internal/driver/web
+            pkgname: web
+  myjournal-app/internal/driver/mcp:
+    interfaces:
+      Codec:
+      JournalService:
+      ProviderValidator:
+      RefreshTracker:
+      ReplayStore:
   myjournal-app/internal/core/connection:
     interfaces:
       Gateway:

@@ -53,7 +53,7 @@ func TestIndonesianDate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := catalog.FormatDate(time.Date(2026, time.October, 1, 0, 0, 0, 0, time.UTC)); got != "Kamis, 01 Oktober 2026" {
-		t.Errorf("FormatDate() = %q, want Kamis, 01 Oktober 2026", got)
+	if got := catalog.FormatDate(time.Date(2026, time.October, 1, 0, 0, 0, 0, time.UTC)); got != "Kamis, 1 Oktober 2026" {
+		t.Errorf("FormatDate() = %q, want Kamis, 1 Oktober 2026", got)
 	}
 }
