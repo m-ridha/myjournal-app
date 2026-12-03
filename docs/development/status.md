@@ -18,7 +18,7 @@ The bilingual public-discovery implementation passed `make fmt lint test`, `go t
 
 The signed-out local English homepage HTML measured 10,772 bytes; the inspected deployed homepage measured 33,870 bytes. These are different builds/provider configurations, not a controlled latency benchmark. Public pages now omit editor/calendar/timezone scripts and carry only two theme messages. No field Core Web Vitals or search-ranking improvement is claimed. The read-only live check confirmed HTTP/www redirects and the existing sitemap; the old Railway hostname returned 404.
 
-The initial bilingual public-discovery baseline shipped in prior releases. Newly added MCP FAQ (`FAQPage`), updated landing/Help meta descriptions, and `/mcp` + `/oauth/` `robots.txt` rules remain local pending an authorized release. After deployment, follow the [Search Console checks](operations.md#search-visibility-after-an-authorized-release); no sitemap submission, indexing request, DNS change or deployment was performed here. URL and indexing contracts live in [architecture](architecture.md#public-search-discovery).
+The bilingual public-discovery baseline shipped in prior releases, and the MCP FAQ (`FAQPage`), updated landing/Help meta descriptions, and `/mcp` + `/oauth/` `robots.txt` rules are included in `v0.7.2`. Follow the [Search Console checks](operations.md#search-visibility-after-an-authorized-release) after deployment; no sitemap submission, indexing request or DNS change was performed here. URL and indexing contracts live in [architecture](architecture.md#public-search-discovery).
 
 ## Installability validation
 
