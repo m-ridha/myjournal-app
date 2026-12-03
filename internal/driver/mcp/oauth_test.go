@@ -549,6 +549,7 @@ func TestOAuthRefreshReplayDuringProviderOutageStillRevokesFamily(t *testing.T) 
 	outageGen2Res := httptest.NewRecorder()
 	h.ExchangeToken(outageGen2Res, outageGen2Req)
 	assert.Equal(t, http.StatusServiceUnavailable, outageGen2Res.Code)
+	require.NoError(t, tracker.CheckReplay("fam-outage", 2, baseNow))
 
 	// Replaying superseded generation 1 during the outage still detects replay and revokes the family.
 	outageGen1Req := httptest.NewRequest(http.MethodPost, "/oauth/token", strings.NewReader(url.Values{
