@@ -39,7 +39,7 @@ The shared container is capped at 68rem (1088px), including 1rem (16px) side gut
 
 At widths up to 800px, use a wrapping header row with the brand at the left and controls at the right. Keep controls beside the brand whenever space permits. Wrap trailing controls onto right-aligned rows in their original order only when necessary; do not move the entire group below the brand at an arbitrary mobile breakpoint. Page navigation has its own centered row below the brand and controls. Wider layouts retain centered application navigation between brand and actions.
 
-No horizontal overflow or overlapping text. Retain the functional seven-column Monday-first calendar on mobile; do not apply a generic single-column rule to its date grid. Menus may float over the page when open, but must not hide their own trigger or extend off-screen. Check 320px, 390px, 480px, 640px, 800px and desktop layouts in both themes and languages.
+No horizontal overflow or overlapping text. Retain the functional seven-column Sunday-first calendar on mobile; do not apply a generic single-column rule to its date grid. Menus may float over the page when open, but must not hide their own trigger or extend off-screen. Check 320px, 390px, 480px, 640px, 800px and desktop layouts in both themes and languages.
 
 ## 6. Motion & Interaction
 

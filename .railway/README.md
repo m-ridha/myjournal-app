@@ -1,7 +1,7 @@
 # Production infrastructure
 
 `railway.go` defines the existing myjournal production service using the beta
-Go authoring SDK v0.3.0 in this isolated module. The application module has no
+Go authoring SDK v0.6.0 in this isolated module. The application module has no
 Railway SDK dependency. The release job supplies `APP_BASE_URL`,
 `RAILWAY_PROJECT_ID`, `RAILWAY_ENVIRONMENT_ID` and `RAILWAY_SERVICE_ID` from
 GitHub variables. CLI 5.70.0 evaluates the graph, including its explicit
@@ -29,7 +29,9 @@ GitHub variables, use the pinned CLI, link the existing production target, then 
 If a legacy Railway Config File setting blocks planning, stop and prepare its
 removal in the release path; do not apply a separate bootstrap deployment.
 
-The configuration deliberately targets the existing Singapore region. Changing
-service identity, regions, variables or resource topology requires reviewing the
-release helper's restrictions too. Keep one replica and existing secrets,
-especially `SESSION_KEY`; rollback does not revert Google Drive content.
+The configuration deliberately targets the existing Singapore region and pins
+container `limitOverride` (`cpu: 2`, `memoryBytes: 2000000000`) to match the
+existing production service configuration. Changing service identity, regions,
+variables or resource topology requires reviewing the release helper's
+restrictions too. Keep one replica and existing secrets, especially
+`SESSION_KEY`; rollback does not revert Google Drive content.

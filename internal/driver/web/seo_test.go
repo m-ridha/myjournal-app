@@ -115,8 +115,9 @@ func TestPublicSEO(t *testing.T) {
 				assert.Contains(t, body, `itemprop="url" href="https://myjournal.ink/"`)
 				assert.Contains(t, body, `itemtype="https://schema.org/WebApplication"`)
 				assert.Contains(t, body, `itemtype="https://schema.org/FAQPage"`)
-				assert.Equal(t, 6, countHTMLAttributes(t, body, "div", "itemtype", "https://schema.org/Question"))
-				assert.Equal(t, 6, countHTMLAttributes(t, body, "div", "itemtype", "https://schema.org/Answer"))
+				assert.Equal(t, 7, countHTMLAttributes(t, body, "div", "itemtype", "https://schema.org/Question"))
+				assert.Equal(t, 7, countHTMLAttributes(t, body, "div", "itemtype", "https://schema.org/Answer"))
+				assert.Contains(t, body, "https://myjournal.ink/mcp")
 			} else {
 				assert.NotContains(t, body, `itemtype="https://schema.org/WebSite"`)
 				assert.NotContains(t, body, `itemtype="https://schema.org/WebApplication"`)

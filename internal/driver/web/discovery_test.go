@@ -35,7 +35,7 @@ func TestPublicDiscoveryRoutes(t *testing.T) {
 					t.Errorf("GET %s unexpectedly sets cookies", path)
 				}
 				if path == "/robots.txt" {
-					want := "User-agent: *\nAllow: /\n\nSitemap: " + origin + "/sitemap.xml\n"
+					want := "User-agent: *\nAllow: /\nDisallow: /mcp\nDisallow: /oauth/\n\nSitemap: " + origin + "/sitemap.xml\n"
 					if res.Body.String() != want || res.Header().Get("Content-Type") != "text/plain; charset=utf-8" {
 						t.Errorf("GET robots.txt = %q (%q), want %q (text/plain; charset=utf-8)", res.Body.String(), res.Header().Get("Content-Type"), want)
 					}
