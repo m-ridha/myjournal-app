@@ -25,8 +25,14 @@ func Railway(ctx railway.Context) map[string]any {
 		},
 		"replicas": map[string]any{"asia-southeast1-eqsg3a": 1},
 		"deploy": map[string]any{
-			"healthcheckPath":         "/healthz",
-			"healthcheckTimeout":      300,
+			"healthcheckPath":    "/healthz",
+			"healthcheckTimeout": 300,
+			"limitOverride": map[string]any{
+				"containers": map[string]any{
+					"cpu":         2,
+					"memoryBytes": 2000000000,
+				},
+			},
 			"restartPolicyMaxRetries": 3,
 			"runtime":                 "V2",
 			"useLegacyStacker":        false,
