@@ -16,6 +16,7 @@ import (
 	"myjournal-app/internal/driver/web/api"
 	"myjournal-app/internal/driver/web/authsession"
 	"myjournal-app/internal/driver/web/handler"
+	"myjournal-app/internal/driver/web/i18n"
 	webMiddleware "myjournal-app/internal/driver/web/middleware"
 )
 
@@ -59,16 +60,16 @@ func newLocaleRouter(cfg Options, registry provider.Catalog, clk journal.Clock, 
 	r.Use(webMiddleware.RequestLog)
 	r.Use(webMiddleware.Recoverer(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/v1/") {
-			api.WriteError(w, http.StatusInternalServerError, api.ErrorCodeInternalError, renderer.catalog.Text("errors.internal"))
+			api.WriteError(w, http.StatusInternalServerError, api.ErrorCodeInternalError, renderer.catalog.Text(i18n.KeyErrorInternal))
 			return
 		}
-		http.Error(w, renderer.catalog.Text("errors.internal"), http.StatusInternalServerError)
+		http.Error(w, renderer.catalog.Text(i18n.KeyErrorInternal), http.StatusInternalServerError)
 	}))
 	r.Use(middleware.Timeout(30 * time.Second))
 	r.Use(webMiddleware.TimeZone)
 	protection := http.NewCrossOriginProtection()
 	protection.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		api.WriteError(w, http.StatusForbidden, api.ErrorCodeCrossOriginForbidden, renderer.catalog.Text("errors.crossOrigin"))
+		api.WriteError(w, http.StatusForbidden, api.ErrorCodeCrossOriginForbidden, renderer.catalog.Text(i18n.KeyErrorCrossOrigin))
 	}))
 	r.Use(protection.Handler)
 	r.Use(canonicalGoogleLogin(cfg.BaseURL))
@@ -96,7 +97,7 @@ func newLocaleRouter(cfg Options, registry provider.Catalog, clk journal.Clock, 
 	api.HandlerWithOptions(apiHandler, api.ChiServerOptions{
 		BaseRouter: r,
 		ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, _ error) {
-			api.WriteError(w, http.StatusBadRequest, api.ErrorCodeInvalidRequest, renderer.catalog.Text("errors.invalidRequest"))
+			api.WriteError(w, http.StatusBadRequest, api.ErrorCodeInvalidRequest, renderer.catalog.Text(i18n.KeyErrorInvalidRequest))
 		},
 	})
 
@@ -205,14 +206,14 @@ func newLocaleRouter(cfg Options, registry provider.Catalog, clk journal.Clock, 
 		}
 
 		if strings.HasPrefix(req.URL.Path, "/api/v1/") {
-			api.WriteError(w, http.StatusMethodNotAllowed, api.ErrorCodeMethodNotAllowed, renderer.catalog.Text("errors.invalidRequest"))
+			api.WriteError(w, http.StatusMethodNotAllowed, api.ErrorCodeMethodNotAllowed, renderer.catalog.Text(i18n.KeyErrorMethodNotAllowed))
 			return
 		}
-		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		http.Error(w, renderer.catalog.Text(i18n.KeyErrorMethodNotAllowed), http.StatusMethodNotAllowed)
 	})
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/v1/") {
-			api.WriteError(w, http.StatusNotFound, api.ErrorCodeNotFound, renderer.catalog.Text("errors.invalidRequest"))
+			api.WriteError(w, http.StatusNotFound, api.ErrorCodeNotFound, renderer.catalog.Text(i18n.KeyErrorNotFound))
 			return
 		}
 		_, err := currentSession(r, cfg.Session.Codec, registry, clk.Now())

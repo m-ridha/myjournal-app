@@ -15,6 +15,7 @@ import (
 
 	"myjournal-app/internal/core/journal"
 	"myjournal-app/internal/driver/web/api"
+	"myjournal-app/internal/driver/web/i18n"
 )
 
 func (s *Server) ListEntries(w http.ResponseWriter, r *http.Request, params api.ListEntriesParams) {
@@ -96,9 +97,9 @@ func (s *Server) SaveEntry(w http.ResponseWriter, r *http.Request, date openapi_
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			api.WriteError(w, http.StatusRequestEntityTooLarge, api.ErrorCodeRequestTooLarge, s.message("errors.requestTooLarge"))
+			api.WriteError(w, http.StatusRequestEntityTooLarge, api.ErrorCodeRequestTooLarge, s.message(i18n.KeyErrorRequestTooLarge))
 		} else {
-			api.WriteError(w, http.StatusBadRequest, api.ErrorCodeInvalidRequest, s.message("errors.invalidRequest"))
+			api.WriteError(w, http.StatusBadRequest, api.ErrorCodeInvalidRequest, s.message(i18n.KeyErrorInvalidRequest))
 		}
 		return
 	}
@@ -108,12 +109,12 @@ func (s *Server) SaveEntry(w http.ResponseWriter, r *http.Request, date openapi_
 		BaseVersion *string `json:"base_version"`
 	}
 	if !utf8.Valid(payload) || json.Unmarshal(payload, &req) != nil || req.Text == nil || req.BaseVersion == nil {
-		api.WriteError(w, http.StatusBadRequest, api.ErrorCodeInvalidRequest, s.message("errors.invalidRequest"))
+		api.WriteError(w, http.StatusBadRequest, api.ErrorCodeInvalidRequest, s.message(i18n.KeyErrorInvalidRequest))
 		return
 	}
 
 	if errors.Is(validateJSONUnicode(payload), journal.ErrInvalidText) {
-		api.WriteError(w, http.StatusBadRequest, api.ErrorCodeInvalidText, s.message("errors.invalidText"))
+		api.WriteError(w, http.StatusBadRequest, api.ErrorCodeInvalidText, s.message(i18n.KeyErrorInvalidText))
 		return
 	}
 	base := journal.Version(*req.BaseVersion)
@@ -155,7 +156,7 @@ func (s *Server) GetCalendar(w http.ResponseWriter, r *http.Request, params api.
 
 	monthKey, err := time.Parse("2006-01", params.Month)
 	if err != nil || monthKey.Year() < 1 {
-		api.WriteError(w, http.StatusBadRequest, api.ErrorCodeInvalidRequest, s.message("errors.invalidRequest"))
+		api.WriteError(w, http.StatusBadRequest, api.ErrorCodeInvalidRequest, s.message(i18n.KeyErrorInvalidRequest))
 		return
 	}
 

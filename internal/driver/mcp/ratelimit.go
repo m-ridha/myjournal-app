@@ -279,7 +279,7 @@ func (l *IPLimiter) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		allowed, retryAfter := l.AllowRequest(r)
 		if !allowed {
-			writeRateLimited(w, retryAfter, errCodeTemporarilyUnavailable, "rate limit exceeded")
+			writeRateLimited(w, retryAfter, errCodeTemporarilyUnavailable, errDescRateLimitExceeded)
 			return
 		}
 		next.ServeHTTP(w, r)

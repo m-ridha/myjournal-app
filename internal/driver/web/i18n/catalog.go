@@ -11,6 +11,27 @@ import (
 // defaultDateLayout formats dates for locales without a dedicated formatter.
 const defaultDateLayout = "Monday, 02 January 2006"
 
+// Error message catalog keys shared across web handlers and middleware.
+const (
+	KeyErrorConflict            = "errors.conflict"
+	KeyErrorCrossOrigin         = "errors.crossOrigin"
+	KeyErrorEntryUnavailable    = "errors.entryUnavailable"
+	KeyErrorFutureDate          = "errors.futureDate"
+	KeyErrorInternal            = "errors.internal"
+	KeyErrorInvalidDate         = "errors.invalidDate"
+	KeyErrorInvalidRequest      = "errors.invalidRequest"
+	KeyErrorInvalidText         = "errors.invalidText"
+	KeyErrorMethodNotAllowed    = "errors.methodNotAllowed"
+	KeyErrorNotFound            = "errors.notFound"
+	KeyErrorPagination          = "errors.pagination"
+	KeyErrorProviderUnavailable = "errors.providerUnavailable"
+	KeyErrorRequestTooLarge     = "errors.requestTooLarge"
+	KeyErrorSession             = "errors.session"
+	KeyErrorSignInFailed        = "errors.signInFailed"
+	KeyErrorSignInUnavailable   = "errors.signInUnavailable"
+	KeyErrorUnauthorized        = "errors.unauthorized"
+)
+
 // Catalog contains the immutable messages loaded for one locale.
 type Catalog struct {
 	locale   string

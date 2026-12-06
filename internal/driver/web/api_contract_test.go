@@ -29,22 +29,26 @@ func TestAPIRouterErrorEnvelopes(t *testing.T) {
 		method, path, site string
 		status             int
 		code               api.ErrorCode
+		desc               string
 	}{
-		{"GET", "/api/v1/entries/invalid", "", 400, api.ErrorCodeInvalidRequest},
-		{"GET", "/api/v1/entries?page=no", "", 400, api.ErrorCodeInvalidRequest},
-		{"GET", "/api/v1/calendar", "", 400, api.ErrorCodeInvalidRequest},
-		{"GET", "/api/v1/settings", "", 401, api.ErrorCodeUnauthorized},
-		{"GET", "/api/v1/unknown", "", 404, api.ErrorCodeNotFound},
-		{"PATCH", "/api/v1/entries/2026-10-09", "", 405, api.ErrorCodeMethodNotAllowed},
-		{"PUT", "/api/v1/entries/2026-10-09", "cross-site", 403, api.ErrorCodeCrossOriginForbidden},
-		{"GET", "/api/v1/auth/google/login", "", 404, api.ErrorCodeProviderUnavailable},
+		{"GET", "/api/v1/entries/invalid", "", 400, api.ErrorCodeInvalidRequest, "Invalid request."},
+		{"GET", "/api/v1/entries?page=no", "", 400, api.ErrorCodeInvalidRequest, "Invalid request."},
+		{"GET", "/api/v1/calendar", "", 400, api.ErrorCodeInvalidRequest, "Invalid request."},
+		{"GET", "/api/v1/settings", "", 401, api.ErrorCodeUnauthorized, "Sign in to continue."},
+		{"GET", "/api/v1/unknown", "", 404, api.ErrorCodeNotFound, "Not found."},
+		{"PATCH", "/api/v1/entries/2026-10-09", "", 405, api.ErrorCodeMethodNotAllowed, "Method not allowed."},
+		{"PUT", "/api/v1/entries/2026-10-09", "cross-site", 403, api.ErrorCodeCrossOriginForbidden, "This request was blocked. Open the app directly and try again."},
+		{"GET", "/api/v1/auth/google/login", "", 404, api.ErrorCodeProviderUnavailable, "The requested sign-in provider is unavailable."},
 	} {
 		t.Run(tc.method+tc.path, func(t *testing.T) {
 			r := httptest.NewRequest(tc.method, tc.path, nil)
 			r.Header.Set("Sec-Fetch-Site", tc.site)
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, r)
-			checkAPIError(t, w, tc.status, tc.code)
+			body := checkAPIError(t, w, tc.status, tc.code)
+			if body.ErrorDescription != tc.desc {
+				t.Fatalf("error_description = %q, want %q", body.ErrorDescription, tc.desc)
+			}
 		})
 	}
 }
@@ -78,7 +82,7 @@ func TestAPIRouterWrappedProviderFailures(t *testing.T) {
 	}
 }
 
-func checkAPIError(t *testing.T, w *httptest.ResponseRecorder, status int, code api.ErrorCode) {
+func checkAPIError(t *testing.T, w *httptest.ResponseRecorder, status int, code api.ErrorCode) api.Error {
 	t.Helper()
 	if w.Code != status || w.Header().Get("Content-Type") != "application/json" {
 		t.Fatalf("status=%d type=%q body=%s", w.Code, w.Header().Get("Content-Type"), w.Body.String())
@@ -87,6 +91,7 @@ func checkAPIError(t *testing.T, w *httptest.ResponseRecorder, status int, code 
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.Error != code || !body.Error.Valid() || body.ErrorDescription == "" {
 		t.Fatalf("invalid error envelope: %s", w.Body.String())
 	}
+	return body
 }
 
 func TestMethodNotAllowedPreservesAllowedMethods(t *testing.T) {

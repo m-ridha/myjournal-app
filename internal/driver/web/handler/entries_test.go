@@ -92,7 +92,7 @@ func TestSaveInvalidJSONUsesLocaleMessage(t *testing.T) {
 	if res.Code != http.StatusBadRequest {
 		t.Fatalf("SaveEntry() status = %d, want %d", res.Code, http.StatusBadRequest)
 	}
-	assertJSONError(t, res, http.StatusBadRequest, api.ErrorCodeInvalidRequest, testCatalog(t).Text("errors.invalidRequest"))
+	assertJSONError(t, res, http.StatusBadRequest, api.ErrorCodeInvalidRequest, testCatalog(t).Text(i18n.KeyErrorInvalidRequest))
 }
 
 func TestPreviewTextUsesFirstMeaningfulLine(t *testing.T) {

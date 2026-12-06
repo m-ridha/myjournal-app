@@ -70,7 +70,7 @@ func TestLanguageSelection(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: "mj_language", Value: "id"})
 	res = httptest.NewRecorder()
 	h.ServeHTTP(res, req)
-	if res.Code != 404 || !strings.Contains(res.Body.String(), "Permintaan tidak valid.") {
+	if res.Code != 404 || !strings.Contains(res.Body.String(), "Tidak ditemukan.") {
 		t.Fatal("API error was not localized")
 	}
 }

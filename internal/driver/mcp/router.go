@@ -90,7 +90,7 @@ func applyMCPMiddleware(r chi.Router, https bool) {
 	r.Use(middleware.RequestID)
 	r.Use(webMiddleware.RequestLog)
 	r.Use(webMiddleware.Recoverer(func(w http.ResponseWriter, _ *http.Request) {
-		writeOAuthError(w, http.StatusInternalServerError, errCodeServerError, "unable to complete the request")
+		writeOAuthError(w, http.StatusInternalServerError, errCodeServerError, errDescServerError)
 	}))
 	r.Use(middleware.Timeout(30 * time.Second))
 }
@@ -126,7 +126,7 @@ func methodNotAllowedHandler(router chi.Router) http.HandlerFunc {
 				w.Header().Add("Allow", method)
 			}
 		}
-		writeOAuthError(w, http.StatusMethodNotAllowed, errCodeMethodNotAllowed, "method not allowed")
+		writeOAuthError(w, http.StatusMethodNotAllowed, errCodeMethodNotAllowed, errDescMethodNotAllowed)
 	}
 }
 

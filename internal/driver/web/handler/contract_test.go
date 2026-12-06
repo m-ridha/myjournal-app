@@ -19,6 +19,7 @@ import (
 	"myjournal-app/internal/driven/clock"
 	"myjournal-app/internal/driven/provider/local"
 	"myjournal-app/internal/driver/web/api"
+	"myjournal-app/internal/driver/web/i18n"
 	"myjournal-app/internal/testutil"
 )
 
@@ -53,7 +54,7 @@ func TestSaveRequiredFieldsPreserveExistingEntry(t *testing.T) {
 	require.NoError(t, err)
 	for _, body := range []string{`null`, `{}`, `{"text":"replacement"}`, `{"text":null,"base_version":"` + entry.Version + `"}`, `{"base_version":"` + entry.Version + `"}`, `{"text":"replacement","base_version":null}`, `{"text":42,"base_version":""}`} {
 		t.Run(body, func(t *testing.T) {
-			assertJSONError(t, save(body), 400, api.ErrorCodeInvalidRequest, testCatalog(t).Text("errors.invalidRequest"))
+			assertJSONError(t, save(body), 400, api.ErrorCodeInvalidRequest, testCatalog(t).Text(i18n.KeyErrorInvalidRequest))
 		})
 	}
 	r := httptest.NewRequest(http.MethodGet, "/api/v1/entries/2026-09-21", nil)
@@ -66,7 +67,7 @@ func TestSaveRequiredFieldsPreserveExistingEntry(t *testing.T) {
 	if loaded.Text != entry.Text || loaded.Version != entry.Version {
 		t.Fatal("invalid request changed saved entry")
 	}
-	assertJSONError(t, save(`{"text":"stale","base_version":""}`), 409, api.ErrorCodeConflict, testCatalog(t).Text("errors.conflict"))
+	assertJSONError(t, save(`{"text":"stale","base_version":""}`), 409, api.ErrorCodeConflict, testCatalog(t).Text(i18n.KeyErrorConflict))
 	updated := save(fmt.Sprintf(`{"text":"","base_version":%q}`, entry.Version))
 	if updated.Code != 200 {
 		t.Fatalf("explicit empty text rejected: %s", updated.Body.String())
@@ -82,7 +83,7 @@ func TestCalendarRejectsInvalidMonth(t *testing.T) {
 			addLocalSession(t, r)
 			w := httptest.NewRecorder()
 			h.GetCalendar(w, r, api.GetCalendarParams{Month: month})
-			assertJSONError(t, w, 400, api.ErrorCodeInvalidRequest, testCatalog(t).Text("errors.invalidRequest"))
+			assertJSONError(t, w, 400, api.ErrorCodeInvalidRequest, testCatalog(t).Text(i18n.KeyErrorInvalidRequest))
 		})
 	}
 }
@@ -95,17 +96,17 @@ func TestWrappedServiceErrors(t *testing.T) {
 		code   api.ErrorCode
 		key    string
 	}{
-		{ErrUnauthenticated, 401, api.ErrorCodeUnauthorized, "errors.unauthorized"},
-		{journal.ErrAuthRequired, 401, api.ErrorCodeUnauthorized, "errors.unauthorized"},
-		{journal.ErrUnavailable, 503, api.ErrorCodeTemporarilyUnavailable, "errors.entryUnavailable"},
-		{context.DeadlineExceeded, 503, api.ErrorCodeTemporarilyUnavailable, "errors.entryUnavailable"},
-		{journal.ErrConflict, 409, api.ErrorCodeConflict, "errors.conflict"},
-		{journal.ErrNotFound, 404, api.ErrorCodeNotFound, "errors.entryUnavailable"},
-		{journal.ErrFutureDate, 400, api.ErrorCodeFutureDate, "errors.futureDate"},
-		{journal.ErrInvalidDate, 400, api.ErrorCodeInvalidDate, "errors.invalidDate"},
-		{journal.ErrInvalidText, 400, api.ErrorCodeInvalidText, "errors.invalidText"},
-		{journal.ErrInvalidPagination, 400, api.ErrorCodeInvalidPagination, "errors.pagination"},
-		{fmt.Errorf("private storage details"), 500, api.ErrorCodeInternalError, "errors.internal"},
+		{ErrUnauthenticated, 401, api.ErrorCodeUnauthorized, i18n.KeyErrorUnauthorized},
+		{journal.ErrAuthRequired, 401, api.ErrorCodeUnauthorized, i18n.KeyErrorUnauthorized},
+		{journal.ErrUnavailable, 503, api.ErrorCodeTemporarilyUnavailable, i18n.KeyErrorEntryUnavailable},
+		{context.DeadlineExceeded, 503, api.ErrorCodeTemporarilyUnavailable, i18n.KeyErrorEntryUnavailable},
+		{journal.ErrConflict, 409, api.ErrorCodeConflict, i18n.KeyErrorConflict},
+		{journal.ErrNotFound, 404, api.ErrorCodeNotFound, i18n.KeyErrorEntryUnavailable},
+		{journal.ErrFutureDate, 400, api.ErrorCodeFutureDate, i18n.KeyErrorFutureDate},
+		{journal.ErrInvalidDate, 400, api.ErrorCodeInvalidDate, i18n.KeyErrorInvalidDate},
+		{journal.ErrInvalidText, 400, api.ErrorCodeInvalidText, i18n.KeyErrorInvalidText},
+		{journal.ErrInvalidPagination, 400, api.ErrorCodeInvalidPagination, i18n.KeyErrorPagination},
+		{fmt.Errorf("private storage details"), 500, api.ErrorCodeInternalError, i18n.KeyErrorInternal},
 	} {
 		t.Run(tc.err.Error(), func(t *testing.T) {
 			w := httptest.NewRecorder()

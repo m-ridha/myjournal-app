@@ -75,13 +75,13 @@ func NewServer(baseURL, version string, codec Codec, catalog connection.Catalog,
 // authorization, per-user rate limiting, and body size/Unicode validation before dispatching.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !s.allowOrigin(r) {
-		writeOAuthError(w, http.StatusForbidden, errCodeCrossOriginForbidden, "origin not allowed")
+		writeOAuthError(w, http.StatusForbidden, errCodeCrossOriginForbidden, errDescOriginNotAllowed)
 		return
 	}
 
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
-		writeOAuthError(w, http.StatusMethodNotAllowed, errCodeMethodNotAllowed, "method not allowed")
+		writeOAuthError(w, http.StatusMethodNotAllowed, errCodeMethodNotAllowed, errDescMethodNotAllowed)
 		return
 	}
 
@@ -92,19 +92,19 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if s.userLimiter != nil {
 		if allowed, retryAfter := s.userLimiter.Allow(token.Session.ProviderID, token.Session.AccountID); !allowed {
-			writeRateLimited(w, retryAfter, errCodeTemporarilyUnavailable, "rate limit exceeded")
+			writeRateLimited(w, retryAfter, errCodeTemporarilyUnavailable, errDescRateLimitExceeded)
 			return
 		}
 	}
 
 	if s.serviceFactory == nil {
-		writeOAuthError(w, http.StatusInternalServerError, errCodeServerError, "journal service unavailable")
+		writeOAuthError(w, http.StatusInternalServerError, errCodeServerError, errDescJournalServiceUnavailable)
 		return
 	}
 	service, err := s.serviceFactory(r.Context(), token.Session)
 	if err != nil {
 		if errors.Is(err, journal.ErrUnavailable) || errors.Is(err, context.DeadlineExceeded) {
-			writeOAuthError(w, http.StatusServiceUnavailable, errCodeTemporarilyUnavailable, "journal storage is temporarily unavailable")
+			writeOAuthError(w, http.StatusServiceUnavailable, errCodeTemporarilyUnavailable, errDescStorageUnavailable)
 			return
 		}
 		s.writeUnauthorized(w)
@@ -115,14 +115,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeOAuthError(w, http.StatusRequestEntityTooLarge, errCodeRequestTooLarge, "request body exceeds maximum size")
+			writeOAuthError(w, http.StatusRequestEntityTooLarge, errCodeRequestTooLarge, errDescRequestTooLarge)
 		} else {
-			writeOAuthError(w, http.StatusBadRequest, errCodeInvalidRequest, "unable to read request body")
+			writeOAuthError(w, http.StatusBadRequest, errCodeInvalidRequest, errDescUnableToReadBody)
 		}
 		return
 	}
 	if CheckUnpairedJSONSurrogates(payload) != nil {
-		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidRequest, "request contains invalid UTF-8 or unpaired UTF-16 surrogates")
+		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidRequest, errDescInvalidRequestUnicode)
 		return
 	}
 
@@ -170,7 +170,7 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (connectio
 
 func (s *Server) writeUnauthorized(w http.ResponseWriter) {
 	w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer resource_metadata="%s/.well-known/oauth-protected-resource"`, s.baseURL))
-	writeOAuthError(w, http.StatusUnauthorized, errCodeUnauthorized, "authentication required")
+	writeOAuthError(w, http.StatusUnauthorized, errCodeUnauthorized, errDescAuthenticationRequired)
 }
 
 func extractBearerToken(headers []string) (string, bool) {

@@ -63,7 +63,7 @@ func TestRequestAuthority(t *testing.T) {
 			} else {
 				assert.Equal(t, http.StatusForbidden, res.Code)
 				assert.Equal(t, "no-store", res.Header().Get("Cache-Control"))
-				assert.JSONEq(t, `{"error":"invalid_host","error_description":"Forbidden"}`, res.Body.String())
+				assert.JSONEq(t, `{"error":"invalid_host","error_description":"Request host is not allowed."}`, res.Body.String())
 			}
 		})
 	}
