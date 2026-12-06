@@ -18,6 +18,7 @@ import (
 	googleProvider "myjournal-app/internal/driven/provider/google"
 	localProvider "myjournal-app/internal/driven/provider/local"
 	"myjournal-app/internal/driven/session"
+	"myjournal-app/internal/driver/web/api"
 	"myjournal-app/internal/driver/web/authsession"
 	"myjournal-app/internal/driver/web/handler"
 	"myjournal-app/internal/testutil"
@@ -371,7 +372,7 @@ func TestAPIPanicReturnsGenericEnvelope(t *testing.T) {
 	var body map[string]string
 	err := json.Unmarshal(res.Body.Bytes(), &body)
 	require.NoError(t, err, "GET panicking API decode = %v, want JSON envelope", err)
-	if res.Code != http.StatusInternalServerError || body["message"] != "Unable to complete the request. Try again." || len(body) != 1 || res.Header().Get("Content-Type") != "application/json" {
+	if res.Code != http.StatusInternalServerError || body["error"] != string(api.ErrorCodeInternalError) || body["error_description"] != "Unable to complete the request. Try again." || len(body) != 2 || res.Header().Get("Content-Type") != "application/json" {
 		t.Fatalf("GET panicking API = (%d, %v, %q), want generic JSON 500", res.Code, body, res.Header().Get("Content-Type"))
 	}
 }

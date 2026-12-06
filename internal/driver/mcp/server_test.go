@@ -160,6 +160,9 @@ func TestServerSecurityAndProtocolGuards(t *testing.T) {
 				res := httptest.NewRecorder()
 				srv.ServeHTTP(res, req)
 				assert.Equal(t, tc.status, res.Code)
+				if tc.status == http.StatusForbidden {
+					assert.JSONEq(t, `{"error":"cross_origin_forbidden","error_description":"origin not allowed"}`, res.Body.String())
+				}
 			})
 		}
 	})
@@ -171,6 +174,9 @@ func TestServerSecurityAndProtocolGuards(t *testing.T) {
 			srv.ServeHTTP(res, req)
 			assert.Equal(t, http.StatusMethodNotAllowed, res.Code)
 			assert.Equal(t, http.MethodPost, res.Header().Get("Allow"))
+			assert.Equal(t, "application/json", res.Header().Get("Content-Type"))
+			assert.Equal(t, "no-store", res.Header().Get("Cache-Control"))
+			assert.JSONEq(t, `{"error":"method_not_allowed","error_description":"method not allowed"}`, res.Body.String())
 		}
 	})
 
@@ -197,6 +203,7 @@ func TestServerSecurityAndProtocolGuards(t *testing.T) {
 				srv.ServeHTTP(res, req)
 				assert.Equal(t, http.StatusUnauthorized, res.Code)
 				assert.Equal(t, `Bearer resource_metadata="https://myjournal.ink/.well-known/oauth-protected-resource"`, res.Header().Get("WWW-Authenticate"))
+				assert.JSONEq(t, `{"error":"unauthorized","error_description":"authentication required"}`, res.Body.String())
 			})
 		}
 	})
@@ -206,9 +213,10 @@ func TestServerSecurityAndProtocolGuards(t *testing.T) {
 			name   string
 			err    error
 			status int
+			body   string
 		}{
-			{"auth required", journal.ErrAuthRequired, http.StatusUnauthorized},
-			{"unavailable", journal.ErrUnavailable, http.StatusServiceUnavailable},
+			{"auth required", journal.ErrAuthRequired, http.StatusUnauthorized, `{"error":"unauthorized","error_description":"authentication required"}`},
+			{"unavailable", journal.ErrUnavailable, http.StatusServiceUnavailable, `{"error":"temporarily_unavailable","error_description":"journal storage is temporarily unavailable"}`},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				customSrv, customCodec, _ := newTestMCPServer(t, clk, "https://myjournal.ink", func(context.Context, connection.Session) (JournalService, error) {
@@ -222,6 +230,7 @@ func TestServerSecurityAndProtocolGuards(t *testing.T) {
 				res := httptest.NewRecorder()
 				customSrv.ServeHTTP(res, req)
 				assert.Equal(t, tc.status, res.Code)
+				assert.JSONEq(t, tc.body, res.Body.String())
 			})
 		}
 	})
@@ -235,6 +244,7 @@ func TestServerSecurityAndProtocolGuards(t *testing.T) {
 		res := httptest.NewRecorder()
 		srv.ServeHTTP(res, req)
 		assert.Equal(t, http.StatusRequestEntityTooLarge, res.Code)
+		assert.JSONEq(t, `{"error":"request_too_large","error_description":"request body exceeds maximum size"}`, res.Body.String())
 
 		for _, payload := range []string{
 			`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"save_entry","arguments":{"date":"2026-12-02","text":"\ud800"}}}`,
@@ -249,6 +259,7 @@ func TestServerSecurityAndProtocolGuards(t *testing.T) {
 			badRes := httptest.NewRecorder()
 			srv.ServeHTTP(badRes, badReq)
 			assert.Equal(t, http.StatusBadRequest, badRes.Code)
+			assert.JSONEq(t, `{"error":"invalid_request","error_description":"request contains invalid UTF-8 or unpaired UTF-16 surrogates"}`, badRes.Body.String())
 		}
 
 		// Valid surrogate pair passes Unicode validation and returns JSON response.

@@ -59,7 +59,7 @@ func newLocaleRouter(cfg Options, registry provider.Catalog, clk journal.Clock, 
 	r.Use(webMiddleware.RequestLog)
 	r.Use(webMiddleware.Recoverer(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/v1/") {
-			api.WriteError(w, http.StatusInternalServerError, renderer.catalog.Text("errors.internal"))
+			api.WriteError(w, http.StatusInternalServerError, api.ErrorCodeInternalError, renderer.catalog.Text("errors.internal"))
 			return
 		}
 		http.Error(w, renderer.catalog.Text("errors.internal"), http.StatusInternalServerError)
@@ -68,7 +68,7 @@ func newLocaleRouter(cfg Options, registry provider.Catalog, clk journal.Clock, 
 	r.Use(webMiddleware.TimeZone)
 	protection := http.NewCrossOriginProtection()
 	protection.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		api.WriteError(w, http.StatusForbidden, renderer.catalog.Text("errors.crossOrigin"))
+		api.WriteError(w, http.StatusForbidden, api.ErrorCodeCrossOriginForbidden, renderer.catalog.Text("errors.crossOrigin"))
 	}))
 	r.Use(protection.Handler)
 	r.Use(canonicalGoogleLogin(cfg.BaseURL))
@@ -96,7 +96,7 @@ func newLocaleRouter(cfg Options, registry provider.Catalog, clk journal.Clock, 
 	api.HandlerWithOptions(apiHandler, api.ChiServerOptions{
 		BaseRouter: r,
 		ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, _ error) {
-			api.WriteError(w, http.StatusBadRequest, renderer.catalog.Text("errors.invalidRequest"))
+			api.WriteError(w, http.StatusBadRequest, api.ErrorCodeInvalidRequest, renderer.catalog.Text("errors.invalidRequest"))
 		},
 	})
 
@@ -205,14 +205,14 @@ func newLocaleRouter(cfg Options, registry provider.Catalog, clk journal.Clock, 
 		}
 
 		if strings.HasPrefix(req.URL.Path, "/api/v1/") {
-			api.WriteError(w, http.StatusMethodNotAllowed, renderer.catalog.Text("errors.invalidRequest"))
+			api.WriteError(w, http.StatusMethodNotAllowed, api.ErrorCodeMethodNotAllowed, renderer.catalog.Text("errors.invalidRequest"))
 			return
 		}
 		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
 	})
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/v1/") {
-			api.WriteError(w, http.StatusNotFound, renderer.catalog.Text("errors.invalidRequest"))
+			api.WriteError(w, http.StatusNotFound, api.ErrorCodeNotFound, renderer.catalog.Text("errors.invalidRequest"))
 			return
 		}
 		_, err := currentSession(r, cfg.Session.Codec, registry, clk.Now())

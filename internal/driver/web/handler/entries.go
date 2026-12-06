@@ -96,24 +96,24 @@ func (s *Server) SaveEntry(w http.ResponseWriter, r *http.Request, date openapi_
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			api.WriteError(w, http.StatusRequestEntityTooLarge, s.message("errors.requestTooLarge"))
+			api.WriteError(w, http.StatusRequestEntityTooLarge, api.ErrorCodeRequestTooLarge, s.message("errors.requestTooLarge"))
 		} else {
-			api.WriteError(w, http.StatusBadRequest, s.message("errors.invalidRequest"))
+			api.WriteError(w, http.StatusBadRequest, api.ErrorCodeInvalidRequest, s.message("errors.invalidRequest"))
 		}
 		return
 	}
 	// Pointers distinguish explicit empty strings from absent or null fields.
 	var req struct {
 		Text        *string `json:"text"`
-		BaseVersion *string `json:"baseVersion"`
+		BaseVersion *string `json:"base_version"`
 	}
 	if !utf8.Valid(payload) || json.Unmarshal(payload, &req) != nil || req.Text == nil || req.BaseVersion == nil {
-		api.WriteError(w, http.StatusBadRequest, s.message("errors.invalidRequest"))
+		api.WriteError(w, http.StatusBadRequest, api.ErrorCodeInvalidRequest, s.message("errors.invalidRequest"))
 		return
 	}
 
 	if errors.Is(validateJSONUnicode(payload), journal.ErrInvalidText) {
-		api.WriteError(w, http.StatusBadRequest, s.message("errors.invalidText"))
+		api.WriteError(w, http.StatusBadRequest, api.ErrorCodeInvalidText, s.message("errors.invalidText"))
 		return
 	}
 	base := journal.Version(*req.BaseVersion)
@@ -155,7 +155,7 @@ func (s *Server) GetCalendar(w http.ResponseWriter, r *http.Request, params api.
 
 	monthKey, err := time.Parse("2006-01", params.Month)
 	if err != nil || monthKey.Year() < 1 {
-		api.WriteError(w, http.StatusBadRequest, s.message("errors.invalidRequest"))
+		api.WriteError(w, http.StatusBadRequest, api.ErrorCodeInvalidRequest, s.message("errors.invalidRequest"))
 		return
 	}
 

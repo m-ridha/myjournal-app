@@ -28,22 +28,23 @@ func TestAPIRouterErrorEnvelopes(t *testing.T) {
 	for _, tc := range []struct {
 		method, path, site string
 		status             int
+		code               api.ErrorCode
 	}{
-		{"GET", "/api/v1/entries/invalid", "", 400},
-		{"GET", "/api/v1/entries?page=no", "", 400},
-		{"GET", "/api/v1/calendar", "", 400},
-		{"GET", "/api/v1/settings", "", 401},
-		{"GET", "/api/v1/unknown", "", 404},
-		{"PATCH", "/api/v1/entries/2026-10-09", "", 405},
-		{"PUT", "/api/v1/entries/2026-10-09", "cross-site", 403},
-		{"GET", "/api/v1/auth/google/login", "", 404},
+		{"GET", "/api/v1/entries/invalid", "", 400, api.ErrorCodeInvalidRequest},
+		{"GET", "/api/v1/entries?page=no", "", 400, api.ErrorCodeInvalidRequest},
+		{"GET", "/api/v1/calendar", "", 400, api.ErrorCodeInvalidRequest},
+		{"GET", "/api/v1/settings", "", 401, api.ErrorCodeUnauthorized},
+		{"GET", "/api/v1/unknown", "", 404, api.ErrorCodeNotFound},
+		{"PATCH", "/api/v1/entries/2026-10-09", "", 405, api.ErrorCodeMethodNotAllowed},
+		{"PUT", "/api/v1/entries/2026-10-09", "cross-site", 403, api.ErrorCodeCrossOriginForbidden},
+		{"GET", "/api/v1/auth/google/login", "", 404, api.ErrorCodeProviderUnavailable},
 	} {
 		t.Run(tc.method+tc.path, func(t *testing.T) {
 			r := httptest.NewRequest(tc.method, tc.path, nil)
 			r.Header.Set("Sec-Fetch-Site", tc.site)
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, r)
-			checkAPIError(t, w, tc.status)
+			checkAPIError(t, w, tc.status, tc.code)
 		})
 	}
 }
@@ -54,17 +55,22 @@ func TestAPIRouterWrappedProviderFailures(t *testing.T) {
 	for _, tc := range []struct {
 		err    error
 		status int
-	}{{journal.ErrAuthRequired, 401}, {journal.ErrUnavailable, 503}, {fmt.Errorf("private adapter failure"), 500}} {
+		code   api.ErrorCode
+	}{
+		{journal.ErrAuthRequired, 401, api.ErrorCodeUnauthorized},
+		{journal.ErrUnavailable, 503, api.ErrorCodeTemporarilyUnavailable},
+		{fmt.Errorf("private adapter failure"), 500, api.ErrorCodeInternalError},
+	} {
 		factory := func(context.Context, provider.Session) (handler.JournalService, error) {
 			return nil, fmt.Errorf("sensitive context: %w", tc.err)
 		}
 		router := newTestRouter(cfg, provider.NewRegistry(local.New(cfg.BaseURL, t.TempDir())), testutil.StubClock{Time: now}, factory)
 		for _, route := range []struct{ method, path string }{{"GET", "/api/v1/entries"}, {"GET", "/api/v1/entries/2026-10-09"}, {"PUT", "/api/v1/entries/2026-10-09"}, {"DELETE", "/api/v1/entries/2026-10-09"}, {"GET", "/api/v1/calendar?month=2026-10"}} {
-			r := httptest.NewRequest(route.method, route.path, strings.NewReader(`{"text":"","baseVersion":""}`))
+			r := httptest.NewRequest(route.method, route.path, strings.NewReader(`{"text":"","base_version":""}`))
 			addLocalSessionCookie(t, r, cfg.SessionKey, now)
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, r)
-			checkAPIError(t, w, tc.status)
+			checkAPIError(t, w, tc.status, tc.code)
 			if strings.Contains(w.Body.String(), "sensitive") || strings.Contains(w.Body.String(), "private") {
 				t.Fatal("adapter details exposed")
 			}
@@ -72,13 +78,13 @@ func TestAPIRouterWrappedProviderFailures(t *testing.T) {
 	}
 }
 
-func checkAPIError(t *testing.T, w *httptest.ResponseRecorder, status int) {
+func checkAPIError(t *testing.T, w *httptest.ResponseRecorder, status int, code api.ErrorCode) {
 	t.Helper()
 	if w.Code != status || w.Header().Get("Content-Type") != "application/json" {
 		t.Fatalf("status=%d type=%q body=%s", w.Code, w.Header().Get("Content-Type"), w.Body.String())
 	}
 	var body api.Error
-	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.Message == "" {
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.Error != code || !body.Error.Valid() || body.ErrorDescription == "" {
 		t.Fatalf("invalid error envelope: %s", w.Body.String())
 	}
 }
@@ -100,7 +106,7 @@ func TestMethodNotAllowedPreservesAllowedMethods(t *testing.T) {
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
 			if tc.api {
-				checkAPIError(t, w, 405)
+				checkAPIError(t, w, 405, api.ErrorCodeMethodNotAllowed)
 			} else if w.Code != 405 {
 				t.Fatalf("status=%d", w.Code)
 			}

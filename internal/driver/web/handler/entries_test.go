@@ -33,7 +33,7 @@ func TestSaveAndGetEntryRoundTrip(t *testing.T) {
 	h := newTestServer(config.Config{SessionKey: "test-key"}, registry, localServiceFactory(registry), testCatalog(t), clock.System{})
 	date := openapi_types.Date{Time: time.Date(2026, 9, 21, 0, 0, 0, 0, time.UTC)}
 
-	body := strings.NewReader(`{"text":"hello journal","baseVersion":""}`)
+	body := strings.NewReader(`{"text":"hello journal","base_version":""}`)
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/entries/2026-09-21", body)
 	addLocalSession(t, req)
 	res := httptest.NewRecorder()
@@ -92,7 +92,7 @@ func TestSaveInvalidJSONUsesLocaleMessage(t *testing.T) {
 	if res.Code != http.StatusBadRequest {
 		t.Fatalf("SaveEntry() status = %d, want %d", res.Code, http.StatusBadRequest)
 	}
-	assertJSONError(t, res, http.StatusBadRequest, testCatalog(t).Text("errors.invalidRequest"))
+	assertJSONError(t, res, http.StatusBadRequest, api.ErrorCodeInvalidRequest, testCatalog(t).Text("errors.invalidRequest"))
 }
 
 func TestPreviewTextUsesFirstMeaningfulLine(t *testing.T) {
@@ -100,7 +100,7 @@ func TestPreviewTextUsesFirstMeaningfulLine(t *testing.T) {
 	h := newTestServer(config.Config{SessionKey: "test-key"}, registry, localServiceFactory(registry), testCatalog(t), clock.System{})
 	date := openapi_types.Date{Time: time.Date(2026, 9, 22, 0, 0, 0, 0, time.UTC)}
 
-	body := strings.NewReader(`{"text":"\n\n   My first line\nSecond line","baseVersion":""}`)
+	body := strings.NewReader(`{"text":"\n\n   My first line\nSecond line","base_version":""}`)
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/entries/2026-09-22", body)
 	addLocalSession(t, req)
 	res := httptest.NewRecorder()
@@ -183,9 +183,9 @@ func TestSaveRejectsMalformedUnicodeAndOversizedEnvelope(t *testing.T) {
 		status     int
 	}{
 		{"invalid UTF-8", "{\"text\":\"\xff\",\"baseVersion\":\"\"}", 400},
-		{"unpaired high surrogate", `{"text":"\ud800","baseVersion":""}`, 400},
-		{"unpaired low surrogate", `{"text":"\udc00","baseVersion":""}`, 400},
-		{"invalid surrogate pair", `{"text":"\ud800\u0041","baseVersion":""}`, 400},
+		{"unpaired high surrogate", `{"text":"\ud800","base_version":""}`, 400},
+		{"unpaired low surrogate", `{"text":"\udc00","base_version":""}`, 400},
+		{"invalid surrogate pair", `{"text":"\ud800\u0041","base_version":""}`, 400},
 		{"multiple JSON values", `{"text":"a"} {"text":"b"}`, 400},
 		{"oversized envelope", `{"text":"` + strings.Repeat("a", MaxSaveRequestBytes) + `"}`, 413},
 	} {

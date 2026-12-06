@@ -32,7 +32,7 @@ func RequestAuthority(baseURL string) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if !authorities[strings.ToLower(r.Host)] {
 				w.Header().Set("Cache-Control", "no-store")
-				api.WriteError(w, http.StatusForbidden, http.StatusText(http.StatusForbidden))
+				api.WriteError(w, http.StatusForbidden, api.ErrorCodeInvalidHost, http.StatusText(http.StatusForbidden))
 				return
 			}
 			next.ServeHTTP(w, r)

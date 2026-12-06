@@ -364,18 +364,18 @@ components:
 
     SaveEntryRequest:
       type: object
-      required: [text, baseVersion]
+      required: [text, base_version]
       description: Both fields must be explicit strings. Empty text is valid; omitted or null fields are rejected.
       properties:
         text:
           type: string
-        baseVersion:
+        base_version:
           type: string
           description: Empty string creates a missing entry; otherwise must match the current opaque version.
 
     ListEntriesResponse:
       type: object
-      required: [items, page, pageSize, hasNext]
+      required: [items, page, page_size, has_next]
       properties:
         items:
           type: array
@@ -384,10 +384,10 @@ components:
         page:
           type: integer
           minimum: 1
-        pageSize:
+        page_size:
           type: integer
           minimum: 1
-        hasNext:
+        has_next:
           type: boolean
 
     ListItem:
@@ -419,37 +419,80 @@ components:
 
     CalendarDay:
       type: object
-      required: [date, inMonth, hasEntry, isToday, isFuture]
+      required: [date, in_month, has_entry, is_today, is_future]
       properties:
         date:
           type: string
           format: date
-        inMonth:
+        in_month:
           type: boolean
-        hasEntry:
+        has_entry:
           type: boolean
-        isToday:
+        is_today:
           type: boolean
-        isFuture:
+        is_future:
           type: boolean
 
     SettingsResponse:
       type: object
-      required: [accountName, provider]
+      required: [account_name, provider]
       properties:
-        accountName:
+        account_name:
           type: string
         provider:
           type: string
-        folderUrl:
+        folder_url:
           type: string
           nullable: true
 
+    ErrorCode:
+      type: string
+      x-enum-varnames:
+        - ErrorCodeConflict
+        - ErrorCodeCrossOriginForbidden
+        - ErrorCodeFutureDate
+        - ErrorCodeInternalError
+        - ErrorCodeInvalidDate
+        - ErrorCodeInvalidGrant
+        - ErrorCodeInvalidHost
+        - ErrorCodeInvalidPagination
+        - ErrorCodeInvalidRequest
+        - ErrorCodeInvalidText
+        - ErrorCodeMethodNotAllowed
+        - ErrorCodeNotFound
+        - ErrorCodeProviderUnavailable
+        - ErrorCodeRequestTooLarge
+        - ErrorCodeSessionError
+        - ErrorCodeSignInUnavailable
+        - ErrorCodeTemporarilyUnavailable
+        - ErrorCodeUnauthorized
+      enum:
+        - conflict
+        - cross_origin_forbidden
+        - future_date
+        - internal_error
+        - invalid_date
+        - invalid_grant
+        - invalid_host
+        - invalid_pagination
+        - invalid_request
+        - invalid_text
+        - method_not_allowed
+        - not_found
+        - provider_unavailable
+        - request_too_large
+        - session_error
+        - sign_in_unavailable
+        - temporarily_unavailable
+        - unauthorized
+
     Error:
       type: object
-      required: [message]
+      required: [error, error_description]
       properties:
-        message:
+        error:
+          $ref: '#/components/schemas/ErrorCode'
+        error_description:
           type: string
 
   responses:

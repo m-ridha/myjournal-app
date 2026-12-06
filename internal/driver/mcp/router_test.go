@@ -114,6 +114,9 @@ func TestNewRouterRoutingSecurityAndDelegation(t *testing.T) {
 	router.ServeHTTP(mcpGetRes, mcpGet)
 	assert.Equal(t, http.StatusMethodNotAllowed, mcpGetRes.Code)
 	assert.Equal(t, http.MethodPost, mcpGetRes.Header().Get("Allow"))
+	assert.Equal(t, "application/json", mcpGetRes.Header().Get("Content-Type"))
+	assert.Equal(t, "no-store", mcpGetRes.Header().Get("Cache-Control"))
+	assert.JSONEq(t, `{"error":"method_not_allowed","error_description":"method not allowed"}`, mcpGetRes.Body.String())
 
 	// Method mismatch on /oauth/* and /.well-known/* returns 405 with populated Allow headers and machine middleware.
 	tokenGet := httptest.NewRequest(http.MethodGet, "/oauth/token", nil)
@@ -121,20 +124,24 @@ func TestNewRouterRoutingSecurityAndDelegation(t *testing.T) {
 	router.ServeHTTP(tokenGetRes, tokenGet)
 	assert.Equal(t, http.StatusMethodNotAllowed, tokenGetRes.Code)
 	assert.Equal(t, []string{http.MethodPost}, tokenGetRes.Header().Values("Allow"))
+	assert.Equal(t, "application/json", tokenGetRes.Header().Get("Content-Type"))
 	assert.Equal(t, "no-store", tokenGetRes.Header().Get("Cache-Control"))
 	assert.Equal(t, "noindex", tokenGetRes.Header().Get("X-Robots-Tag"))
 	assert.Equal(t, "nosniff", tokenGetRes.Header().Get("X-Content-Type-Options"))
 	assert.Equal(t, "max-age=31536000", tokenGetRes.Header().Get("Strict-Transport-Security"))
+	assert.JSONEq(t, `{"error":"method_not_allowed","error_description":"method not allowed"}`, tokenGetRes.Body.String())
 
 	metaPost := httptest.NewRequest(http.MethodPost, "/.well-known/oauth-authorization-server", nil)
 	metaPostRes := httptest.NewRecorder()
 	router.ServeHTTP(metaPostRes, metaPost)
 	assert.Equal(t, http.StatusMethodNotAllowed, metaPostRes.Code)
 	assert.Contains(t, metaPostRes.Header().Values("Allow"), http.MethodGet)
+	assert.Equal(t, "application/json", metaPostRes.Header().Get("Content-Type"))
 	assert.Equal(t, "no-store", metaPostRes.Header().Get("Cache-Control"))
 	assert.Equal(t, "noindex", metaPostRes.Header().Get("X-Robots-Tag"))
 	assert.Equal(t, "nosniff", metaPostRes.Header().Get("X-Content-Type-Options"))
 	assert.Equal(t, "max-age=31536000", metaPostRes.Header().Get("Strict-Transport-Security"))
+	assert.JSONEq(t, `{"error":"method_not_allowed","error_description":"method not allowed"}`, metaPostRes.Body.String())
 
 	assert.Contains(t, webPaths, "GET /help")
 	assert.Contains(t, webPaths, "GET /oauth/authorize")
@@ -193,7 +200,8 @@ func TestNewRouterPanicRecoveryAndQueryFreeLogs(t *testing.T) {
 
 	var body map[string]string
 	require.NoError(t, json.Unmarshal(res.Body.Bytes(), &body))
-	assert.Equal(t, "unable to complete the request", body["message"])
+	assert.Equal(t, errCodeServerError, body["error"])
+	assert.Equal(t, "unable to complete the request", body["error_description"])
 
 	logged := logs.String()
 	assert.Contains(t, logged, `"msg":"request panic"`)

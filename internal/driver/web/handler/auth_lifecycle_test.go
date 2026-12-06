@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -21,10 +22,11 @@ func TestStartProviderLoginFailures(t *testing.T) {
 		name   string
 		err    error
 		status int
+		code   api.ErrorCode
 	}{
-		{"unavailable provider", provider.ErrProviderUnavailable, http.StatusNotFound},
-		{"pending transaction failure", provider.ErrLoginFlow, http.StatusInternalServerError},
-		{"upstream failure", journal.ErrUnavailable, http.StatusBadGateway},
+		{"unavailable provider", provider.ErrProviderUnavailable, http.StatusNotFound, api.ErrorCodeProviderUnavailable},
+		{"pending transaction failure", provider.ErrLoginFlow, http.StatusInternalServerError, api.ErrorCodeSessionError},
+		{"upstream failure", journal.ErrUnavailable, http.StatusBadGateway, api.ErrorCodeSignInUnavailable},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			connections := newMockConnectionService(t)
@@ -39,6 +41,10 @@ func TestStartProviderLoginFailures(t *testing.T) {
 			assert.Empty(t, response.Header().Get("Location"))
 			assert.Empty(t, response.Result().Cookies())
 			assert.NotContains(t, response.Body.String(), "wrapped:")
+			var body api.Error
+			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+			assert.Equal(t, tt.code, body.Error)
+			assert.NotEmpty(t, body.ErrorDescription)
 		})
 	}
 }

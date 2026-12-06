@@ -13,6 +13,72 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for ErrorCode.
+const (
+	ErrorCodeConflict               ErrorCode = "conflict"
+	ErrorCodeCrossOriginForbidden   ErrorCode = "cross_origin_forbidden"
+	ErrorCodeFutureDate             ErrorCode = "future_date"
+	ErrorCodeInternalError          ErrorCode = "internal_error"
+	ErrorCodeInvalidDate            ErrorCode = "invalid_date"
+	ErrorCodeInvalidGrant           ErrorCode = "invalid_grant"
+	ErrorCodeInvalidHost            ErrorCode = "invalid_host"
+	ErrorCodeInvalidPagination      ErrorCode = "invalid_pagination"
+	ErrorCodeInvalidRequest         ErrorCode = "invalid_request"
+	ErrorCodeInvalidText            ErrorCode = "invalid_text"
+	ErrorCodeMethodNotAllowed       ErrorCode = "method_not_allowed"
+	ErrorCodeNotFound               ErrorCode = "not_found"
+	ErrorCodeProviderUnavailable    ErrorCode = "provider_unavailable"
+	ErrorCodeRequestTooLarge        ErrorCode = "request_too_large"
+	ErrorCodeSessionError           ErrorCode = "session_error"
+	ErrorCodeSignInUnavailable      ErrorCode = "sign_in_unavailable"
+	ErrorCodeTemporarilyUnavailable ErrorCode = "temporarily_unavailable"
+	ErrorCodeUnauthorized           ErrorCode = "unauthorized"
+)
+
+// Valid indicates whether the value is a known member of the ErrorCode enum.
+func (e ErrorCode) Valid() bool {
+	switch e {
+	case ErrorCodeConflict:
+		return true
+	case ErrorCodeCrossOriginForbidden:
+		return true
+	case ErrorCodeFutureDate:
+		return true
+	case ErrorCodeInternalError:
+		return true
+	case ErrorCodeInvalidDate:
+		return true
+	case ErrorCodeInvalidGrant:
+		return true
+	case ErrorCodeInvalidHost:
+		return true
+	case ErrorCodeInvalidPagination:
+		return true
+	case ErrorCodeInvalidRequest:
+		return true
+	case ErrorCodeInvalidText:
+		return true
+	case ErrorCodeMethodNotAllowed:
+		return true
+	case ErrorCodeNotFound:
+		return true
+	case ErrorCodeProviderUnavailable:
+		return true
+	case ErrorCodeRequestTooLarge:
+		return true
+	case ErrorCodeSessionError:
+		return true
+	case ErrorCodeSignInUnavailable:
+		return true
+	case ErrorCodeTemporarilyUnavailable:
+		return true
+	case ErrorCodeUnauthorized:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProviderPathParam.
 const (
 	ProviderPathParamGoogle ProviderPathParam = "google"
@@ -88,10 +154,10 @@ func (e StartProviderLoginParamsProvider) Valid() bool {
 // CalendarDay defines model for CalendarDay.
 type CalendarDay struct {
 	Date     openapi_types.Date `json:"date"`
-	HasEntry bool               `json:"hasEntry"`
-	InMonth  bool               `json:"inMonth"`
-	IsFuture bool               `json:"isFuture"`
-	IsToday  bool               `json:"isToday"`
+	HasEntry bool               `json:"has_entry"`
+	InMonth  bool               `json:"in_month"`
+	IsFuture bool               `json:"is_future"`
+	IsToday  bool               `json:"is_today"`
 }
 
 // CalendarResponse defines model for CalendarResponse.
@@ -111,8 +177,12 @@ type Entry struct {
 
 // Error defines model for Error.
 type Error struct {
-	Message string `json:"message"`
+	Error            ErrorCode `json:"error"`
+	ErrorDescription string    `json:"error_description"`
 }
+
+// ErrorCode defines model for ErrorCode.
+type ErrorCode string
 
 // HealthResponse defines model for HealthResponse.
 type HealthResponse struct {
@@ -122,10 +192,10 @@ type HealthResponse struct {
 
 // ListEntriesResponse defines model for ListEntriesResponse.
 type ListEntriesResponse struct {
-	HasNext  bool       `json:"hasNext"`
+	HasNext  bool       `json:"has_next"`
 	Items    []ListItem `json:"items"`
 	Page     int        `json:"page"`
-	PageSize int        `json:"pageSize"`
+	PageSize int        `json:"page_size"`
 }
 
 // ListItem defines model for ListItem.
@@ -137,14 +207,14 @@ type ListItem struct {
 // SaveEntryRequest Both fields must be explicit strings. Empty text is valid; omitted or null fields are rejected.
 type SaveEntryRequest struct {
 	// BaseVersion Empty string creates a missing entry; otherwise must match the current opaque version.
-	BaseVersion string `json:"baseVersion"`
+	BaseVersion string `json:"base_version"`
 	Text        string `json:"text"`
 }
 
 // SettingsResponse defines model for SettingsResponse.
 type SettingsResponse struct {
-	AccountName string  `json:"accountName"`
-	FolderUrl   *string `json:"folderUrl,omitempty"`
+	AccountName string  `json:"account_name"`
+	FolderUrl   *string `json:"folder_url,omitempty"`
 	Provider    string  `json:"provider"`
 }
 

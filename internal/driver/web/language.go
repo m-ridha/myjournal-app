@@ -24,11 +24,11 @@ func registerLanguageRoute(r chi.Router, cfg Options, renderer *Renderer) {
 			return
 		}
 		setLanguageCookie(w, values[0], cfg.HTTPS)
-		if _, original, ok := publicRoute(r.PostFormValue("returnTo")); ok {
+		if _, original, ok := publicRoute(r.PostFormValue("return_to")); ok {
 			http.Redirect(w, r, localizedPublicPath(values[0], original), http.StatusSeeOther)
 			return
 		}
-		http.Redirect(w, r, languageReturnPath(r.PostFormValue("returnTo")), http.StatusSeeOther)
+		http.Redirect(w, r, languageReturnPath(r.PostFormValue("return_to")), http.StatusSeeOther)
 	})
 }
 

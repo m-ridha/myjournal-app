@@ -157,12 +157,12 @@ func TestSignedOutSettingsAndHeader(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct{ path, want string }{{"/help", "/help"}, {"/entries/2026-10-01", "/entries/2026-10-01"}, {"https://evil.example", "/settings"}, {"//evil.example", "/settings"}, {"/api/v1/auth/local/callback", "/settings"}} {
-		req := httptest.NewRequest(http.MethodPost, "/settings/language", strings.NewReader(url.Values{"language": {"id"}, "returnTo": {tc.path}}.Encode()))
+		req := httptest.NewRequest(http.MethodPost, "/settings/language", strings.NewReader(url.Values{"language": {"id"}, "return_to": {tc.path}}.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		res := httptest.NewRecorder()
 		h.ServeHTTP(res, req)
 		if res.Code != 303 || res.Header().Get("Location") != tc.want {
-			t.Errorf("returnTo %q location=%q status=%d, want %q", tc.path, res.Header().Get("Location"), res.Code, tc.want)
+			t.Errorf("return_to %q location=%q status=%d, want %q", tc.path, res.Header().Get("Location"), res.Code, tc.want)
 		}
 	}
 }

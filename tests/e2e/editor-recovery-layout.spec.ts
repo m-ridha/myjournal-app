@@ -286,7 +286,7 @@ for (const [caseIndex, scenario] of cases.entries()) {
       const currentEntry = await current.json();
       const competingText = `Synthetic competing version ${testInfo.project.name} ${caseIndex}.`;
       const competingSave = await page.request.put(entryURL, {
-        data: { text: competingText, baseVersion: currentEntry.version },
+        data: { text: competingText, base_version: currentEntry.version },
       });
       expect(competingSave.ok()).toBe(true);
       const localText =

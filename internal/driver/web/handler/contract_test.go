@@ -22,13 +22,13 @@ import (
 	"myjournal-app/internal/testutil"
 )
 
-func assertJSONError(t *testing.T, res *httptest.ResponseRecorder, status int, message string) {
+func assertJSONError(t *testing.T, res *httptest.ResponseRecorder, status int, code api.ErrorCode, description string) {
 	t.Helper()
 	if res.Code != status || res.Header().Get("Content-Type") != "application/json" {
 		t.Fatalf("status=%d content-type=%q body=%s", res.Code, res.Header().Get("Content-Type"), res.Body.String())
 	}
 	var body api.Error
-	if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil || body.Message != message {
+	if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil || body.Error != code || !body.Error.Valid() || body.ErrorDescription != description {
 		t.Fatalf("error body=%s err=%v", res.Body.String(), err)
 	}
 }
@@ -44,15 +44,17 @@ func TestSaveRequiredFieldsPreserveExistingEntry(t *testing.T) {
 		h.SaveEntry(w, r, date)
 		return w
 	}
-	first := save(`{"text":"original","baseVersion":""}`)
+	first := save(`{"text":"original","base_version":""}`)
 	var entry api.Entry
 	if first.Code != 200 {
 		t.Fatal(first.Body.String())
 	}
 	err := json.Unmarshal(first.Body.Bytes(), &entry)
 	require.NoError(t, err)
-	for _, body := range []string{`null`, `{}`, `{"text":"replacement"}`, `{"text":null,"baseVersion":"` + entry.Version + `"}`, `{"baseVersion":"` + entry.Version + `"}`, `{"text":"replacement","baseVersion":null}`, `{"text":42,"baseVersion":""}`} {
-		t.Run(body, func(t *testing.T) { assertJSONError(t, save(body), 400, testCatalog(t).Text("errors.invalidRequest")) })
+	for _, body := range []string{`null`, `{}`, `{"text":"replacement"}`, `{"text":null,"base_version":"` + entry.Version + `"}`, `{"base_version":"` + entry.Version + `"}`, `{"text":"replacement","base_version":null}`, `{"text":42,"base_version":""}`} {
+		t.Run(body, func(t *testing.T) {
+			assertJSONError(t, save(body), 400, api.ErrorCodeInvalidRequest, testCatalog(t).Text("errors.invalidRequest"))
+		})
 	}
 	r := httptest.NewRequest(http.MethodGet, "/api/v1/entries/2026-09-21", nil)
 	addLocalSession(t, r)
@@ -64,8 +66,8 @@ func TestSaveRequiredFieldsPreserveExistingEntry(t *testing.T) {
 	if loaded.Text != entry.Text || loaded.Version != entry.Version {
 		t.Fatal("invalid request changed saved entry")
 	}
-	assertJSONError(t, save(`{"text":"stale","baseVersion":""}`), 409, testCatalog(t).Text("errors.conflict"))
-	updated := save(fmt.Sprintf(`{"text":"","baseVersion":%q}`, entry.Version))
+	assertJSONError(t, save(`{"text":"stale","base_version":""}`), 409, api.ErrorCodeConflict, testCatalog(t).Text("errors.conflict"))
+	updated := save(fmt.Sprintf(`{"text":"","base_version":%q}`, entry.Version))
 	if updated.Code != 200 {
 		t.Fatalf("explicit empty text rejected: %s", updated.Body.String())
 	}
@@ -80,7 +82,7 @@ func TestCalendarRejectsInvalidMonth(t *testing.T) {
 			addLocalSession(t, r)
 			w := httptest.NewRecorder()
 			h.GetCalendar(w, r, api.GetCalendarParams{Month: month})
-			assertJSONError(t, w, 400, testCatalog(t).Text("errors.invalidRequest"))
+			assertJSONError(t, w, 400, api.ErrorCodeInvalidRequest, testCatalog(t).Text("errors.invalidRequest"))
 		})
 	}
 }
@@ -90,12 +92,25 @@ func TestWrappedServiceErrors(t *testing.T) {
 	for _, tc := range []struct {
 		err    error
 		status int
+		code   api.ErrorCode
 		key    string
-	}{{ErrUnauthenticated, 401, "errors.unauthorized"}, {journal.ErrAuthRequired, 401, "errors.unauthorized"}, {journal.ErrUnavailable, 503, "errors.entryUnavailable"}, {context.DeadlineExceeded, 503, "errors.entryUnavailable"}, {journal.ErrConflict, 409, "errors.conflict"}, {journal.ErrNotFound, 404, "errors.entryUnavailable"}, {journal.ErrFutureDate, 400, "errors.futureDate"}, {journal.ErrInvalidPagination, 400, "errors.pagination"}, {journal.ErrInvalidText, 400, "errors.invalidText"}, {fmt.Errorf("private storage details"), 500, "errors.internal"}} {
+	}{
+		{ErrUnauthenticated, 401, api.ErrorCodeUnauthorized, "errors.unauthorized"},
+		{journal.ErrAuthRequired, 401, api.ErrorCodeUnauthorized, "errors.unauthorized"},
+		{journal.ErrUnavailable, 503, api.ErrorCodeTemporarilyUnavailable, "errors.entryUnavailable"},
+		{context.DeadlineExceeded, 503, api.ErrorCodeTemporarilyUnavailable, "errors.entryUnavailable"},
+		{journal.ErrConflict, 409, api.ErrorCodeConflict, "errors.conflict"},
+		{journal.ErrNotFound, 404, api.ErrorCodeNotFound, "errors.entryUnavailable"},
+		{journal.ErrFutureDate, 400, api.ErrorCodeFutureDate, "errors.futureDate"},
+		{journal.ErrInvalidDate, 400, api.ErrorCodeInvalidDate, "errors.invalidDate"},
+		{journal.ErrInvalidText, 400, api.ErrorCodeInvalidText, "errors.invalidText"},
+		{journal.ErrInvalidPagination, 400, api.ErrorCodeInvalidPagination, "errors.pagination"},
+		{fmt.Errorf("private storage details"), 500, api.ErrorCodeInternalError, "errors.internal"},
+	} {
 		t.Run(tc.err.Error(), func(t *testing.T) {
 			w := httptest.NewRecorder()
 			h.writeServiceError(w, fmt.Errorf("adapter: %w", tc.err))
-			assertJSONError(t, w, tc.status, testCatalog(t).Text(tc.key))
+			assertJSONError(t, w, tc.status, tc.code, testCatalog(t).Text(tc.key))
 		})
 	}
 }

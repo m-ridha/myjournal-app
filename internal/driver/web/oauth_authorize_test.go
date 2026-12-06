@@ -502,7 +502,7 @@ func TestMCPAuthorizeLocalizationAndLanguageReturn(t *testing.T) {
 		IssuedAt:     now,
 	})
 
-	langReq := httptest.NewRequest(http.MethodPost, "/settings/language", strings.NewReader(url.Values{"language": {"id"}, "returnTo": {"/oauth/authorize"}}.Encode()))
+	langReq := httptest.NewRequest(http.MethodPost, "/settings/language", strings.NewReader(url.Values{"language": {"id"}, "return_to": {"/oauth/authorize"}}.Encode()))
 	langReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	langRes := httptest.NewRecorder()
 	router.ServeHTTP(langRes, langReq)

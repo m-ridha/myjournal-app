@@ -82,24 +82,24 @@ func (s *Server) service(r *http.Request) (JournalService, error) {
 }
 
 func (s *Server) writeServiceError(w http.ResponseWriter, err error) {
-	status, key := http.StatusInternalServerError, "errors.internal"
+	status, code, key := http.StatusInternalServerError, api.ErrorCodeInternalError, "errors.internal"
 	switch {
 	case errors.Is(err, ErrUnauthenticated), errors.Is(err, journal.ErrAuthRequired):
-		status, key = http.StatusUnauthorized, "errors.unauthorized"
+		status, code, key = http.StatusUnauthorized, api.ErrorCodeUnauthorized, "errors.unauthorized"
 	case errors.Is(err, journal.ErrUnavailable), errors.Is(err, context.DeadlineExceeded):
-		status, key = http.StatusServiceUnavailable, "errors.entryUnavailable"
+		status, code, key = http.StatusServiceUnavailable, api.ErrorCodeTemporarilyUnavailable, "errors.entryUnavailable"
 	case errors.Is(err, journal.ErrNotFound):
-		status, key = http.StatusNotFound, "errors.entryUnavailable"
+		status, code, key = http.StatusNotFound, api.ErrorCodeNotFound, "errors.entryUnavailable"
 	case errors.Is(err, journal.ErrConflict):
-		status, key = http.StatusConflict, "errors.conflict"
+		status, code, key = http.StatusConflict, api.ErrorCodeConflict, "errors.conflict"
 	case errors.Is(err, journal.ErrFutureDate):
-		status, key = http.StatusBadRequest, "errors.futureDate"
+		status, code, key = http.StatusBadRequest, api.ErrorCodeFutureDate, "errors.futureDate"
 	case errors.Is(err, journal.ErrInvalidDate):
-		status, key = http.StatusBadRequest, "errors.invalidDate"
+		status, code, key = http.StatusBadRequest, api.ErrorCodeInvalidDate, "errors.invalidDate"
 	case errors.Is(err, journal.ErrInvalidText):
-		status, key = http.StatusBadRequest, "errors.invalidText"
+		status, code, key = http.StatusBadRequest, api.ErrorCodeInvalidText, "errors.invalidText"
 	case errors.Is(err, journal.ErrInvalidPagination):
-		status, key = http.StatusBadRequest, "errors.pagination"
+		status, code, key = http.StatusBadRequest, api.ErrorCodeInvalidPagination, "errors.pagination"
 	}
-	api.WriteError(w, status, s.message(key))
+	api.WriteError(w, status, code, s.message(key))
 }
