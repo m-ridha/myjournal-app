@@ -180,6 +180,30 @@ func TestServerSecurityAndProtocolGuards(t *testing.T) {
 		}
 	})
 
+	t.Run("Non-JSON Content-Type returns 415 with unified error envelope", func(t *testing.T) {
+		for _, tc := range []struct {
+			name        string
+			contentType string
+		}{
+			{"missing header", ""},
+			{"plain text", "text/plain"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(initPayload))
+				req.Header.Set("Authorization", "Bearer "+validToken)
+				if tc.contentType != "" {
+					req.Header.Set("Content-Type", tc.contentType)
+				}
+				res := httptest.NewRecorder()
+				srv.ServeHTTP(res, req)
+				assert.Equal(t, http.StatusUnsupportedMediaType, res.Code)
+				assert.Equal(t, "application/json", res.Header().Get("Content-Type"))
+				assert.Equal(t, "no-store", res.Header().Get("Cache-Control"))
+				assert.JSONEq(t, `{"error":"unsupported_media_type","error_description":"Content-Type must be application/json."}`, res.Body.String())
+			})
+		}
+	})
+
 	t.Run("Bearer auth enforcement", func(t *testing.T) {
 		for _, tc := range []struct {
 			name   string

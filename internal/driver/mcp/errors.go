@@ -15,6 +15,7 @@ const (
 	errCodeTemporarilyUnavailable = "temporarily_unavailable"
 	errCodeUnauthorized           = "unauthorized"
 	errCodeUnsupportedGrantType   = "unsupported_grant_type"
+	errCodeUnsupportedMediaType   = "unsupported_media_type"
 )
 
 const (
@@ -30,6 +31,7 @@ const (
 	errDescInvalidClientMetadata     = "Invalid client registration metadata."
 	errDescInvalidClientName         = "Invalid client_name."
 	errDescInvalidFormContentType    = "Content-Type must be application/x-www-form-urlencoded."
+	errDescInvalidJSONContentType    = "Content-Type must be application/json."
 	errDescInvalidRedirectURI        = "Invalid redirect URI."
 	errDescInvalidRefreshToken       = "Invalid or expired refresh token."
 	errDescInvalidRequestUnicode     = "Request contains invalid UTF-8 or unpaired UTF-16 surrogates."

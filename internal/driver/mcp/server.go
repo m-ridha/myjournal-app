@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"strings"
@@ -95,6 +96,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeRateLimited(w, retryAfter, errCodeTemporarilyUnavailable, errDescRateLimitExceeded)
 			return
 		}
+	}
+
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		writeOAuthError(w, http.StatusUnsupportedMediaType, errCodeUnsupportedMediaType, errDescInvalidJSONContentType)
+		return
 	}
 
 	if s.serviceFactory == nil {

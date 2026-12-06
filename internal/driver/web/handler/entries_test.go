@@ -182,7 +182,7 @@ func TestSaveRejectsMalformedUnicodeAndOversizedEnvelope(t *testing.T) {
 		name, body string
 		status     int
 	}{
-		{"invalid UTF-8", "{\"text\":\"\xff\",\"baseVersion\":\"\"}", 400},
+		{"invalid UTF-8", "{\"text\":\"\xff\",\"base_version\":\"\"}", 400},
 		{"unpaired high surrogate", `{"text":"\ud800","base_version":""}`, 400},
 		{"unpaired low surrogate", `{"text":"\udc00","base_version":""}`, 400},
 		{"invalid surrogate pair", `{"text":"\ud800\u0041","base_version":""}`, 400},

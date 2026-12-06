@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	provider "myjournal-app/internal/core/connection"
 	"myjournal-app/internal/driven/clock"
 	localProvider "myjournal-app/internal/driven/provider/local"
+	"myjournal-app/internal/driver/web/api"
 	"myjournal-app/internal/testutil"
 )
 
@@ -100,6 +102,15 @@ func TestLanguagePreferenceSafety(t *testing.T) {
 			h.ServeHTTP(res, req)
 			if res.Code != tc.status {
 				t.Fatalf("POST language %s: status=%d, want %d", tc.name, res.Code, tc.status)
+			}
+			if tc.status == 400 {
+				if res.Header().Get("Content-Type") != "application/json" {
+					t.Fatalf("POST language %s: Content-Type=%q, want application/json", tc.name, res.Header().Get("Content-Type"))
+				}
+				var errBody api.Error
+				if err := json.Unmarshal(res.Body.Bytes(), &errBody); err != nil || errBody.Error != api.ErrorCodeInvalidRequest || errBody.ErrorDescription == "" {
+					t.Fatalf("POST language %s: invalid error envelope %s", tc.name, res.Body.String())
+				}
 			}
 			if tc.status == 303 {
 				cookies := res.Result().Cookies()

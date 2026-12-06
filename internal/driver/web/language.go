@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"myjournal-app/internal/driver/web/api"
 	"myjournal-app/internal/driver/web/i18n"
 )
 
@@ -17,12 +18,12 @@ func registerLanguageRoute(r chi.Router, cfg Options, renderer *Renderer) {
 	r.Post("/settings/language", func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 1024)
 		if err := r.ParseForm(); err != nil {
-			http.Error(w, renderer.catalog.Text(i18n.KeyErrorInvalidRequest), http.StatusBadRequest)
+			api.WriteError(w, http.StatusBadRequest, api.ErrorCodeInvalidRequest, renderer.catalog.Text(i18n.KeyErrorInvalidRequest))
 			return
 		}
 		values := r.PostForm["language"]
 		if len(values) != 1 || (values[0] != "en" && values[0] != "id") {
-			http.Error(w, renderer.catalog.Text(i18n.KeyErrorInvalidRequest), http.StatusBadRequest)
+			api.WriteError(w, http.StatusBadRequest, api.ErrorCodeInvalidRequest, renderer.catalog.Text(i18n.KeyErrorInvalidRequest))
 			return
 		}
 		setLanguageCookie(w, values[0], cfg.HTTPS)

@@ -190,6 +190,7 @@ func TestNewRouterPanicRecoveryAndQueryFreeLogs(t *testing.T) {
 	require.NoError(t, err)
 
 	req := httptest.NewRequest(http.MethodPost, "/mcp?code=secret-query&state=secret-state", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`))
+	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+tok)
 	res := httptest.NewRecorder()
 	router.ServeHTTP(res, req)
