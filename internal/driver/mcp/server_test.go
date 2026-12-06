@@ -181,6 +181,8 @@ func TestServerSecurityAndProtocolGuards(t *testing.T) {
 	})
 
 	t.Run("Non-JSON Content-Type returns 415 with unified error envelope", func(t *testing.T) {
+		ctSrv, ctCodec, _ := newTestMCPServer(t, clk, "https://myjournal.ink", nil)
+		tok := issueTestAccessToken(t, ctCodec, "https://myjournal.ink", connection.LocalID, "dev", now, now.Add(time.Hour))
 		for _, tc := range []struct {
 			name        string
 			contentType string
@@ -190,16 +192,49 @@ func TestServerSecurityAndProtocolGuards(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(initPayload))
-				req.Header.Set("Authorization", "Bearer "+validToken)
+				req.Header.Set("Authorization", "Bearer "+tok)
 				if tc.contentType != "" {
 					req.Header.Set("Content-Type", tc.contentType)
 				}
 				res := httptest.NewRecorder()
-				srv.ServeHTTP(res, req)
+				ctSrv.ServeHTTP(res, req)
 				assert.Equal(t, http.StatusUnsupportedMediaType, res.Code)
 				assert.Equal(t, "application/json", res.Header().Get("Content-Type"))
 				assert.Equal(t, "no-store", res.Header().Get("Cache-Control"))
 				assert.JSONEq(t, `{"error":"unsupported_media_type","error_description":"Content-Type must be application/json."}`, res.Body.String())
+			})
+		}
+	})
+
+	t.Run("Missing or incomplete Accept header returns 400 with unified error envelope", func(t *testing.T) {
+		acceptSrv, acceptCodec, _ := newTestMCPServer(t, clk, "https://myjournal.ink", nil)
+		tok := issueTestAccessToken(t, acceptCodec, "https://myjournal.ink", connection.LocalID, "dev", now, now.Add(time.Hour))
+		for _, tc := range []struct {
+			name       string
+			accept     string
+			wantStatus int
+		}{
+			{"missing header", "", http.StatusBadRequest},
+			{"json only", "application/json", http.StatusBadRequest},
+			{"event-stream only", "text/event-stream", http.StatusBadRequest},
+			{"wildcard", "*/*", http.StatusOK},
+			{"parameterized json and event-stream", "application/json; charset=utf-8, text/event-stream", http.StatusOK},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(initPayload))
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Authorization", "Bearer "+tok)
+				if tc.accept != "" {
+					req.Header.Set("Accept", tc.accept)
+				}
+				res := httptest.NewRecorder()
+				acceptSrv.ServeHTTP(res, req)
+				assert.Equal(t, tc.wantStatus, res.Code)
+				assert.Equal(t, "application/json", res.Header().Get("Content-Type"))
+				if tc.wantStatus == http.StatusBadRequest {
+					assert.Equal(t, "no-store", res.Header().Get("Cache-Control"))
+					assert.JSONEq(t, `{"error":"invalid_request","error_description":"Accept must include application/json and text/event-stream."}`, res.Body.String())
+				}
 			})
 		}
 	})

@@ -104,6 +104,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !acceptsMCPStreamable(r.Header.Values("Accept")) {
+		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidRequest, errDescInvalidAcceptHeader)
+		return
+	}
+
 	if s.serviceFactory == nil {
 		writeOAuthError(w, http.StatusInternalServerError, errCodeServerError, errDescJournalServiceUnavailable)
 		return
@@ -210,4 +215,26 @@ func canonicalOrigin(raw string) (string, bool) {
 		host = hostname
 	}
 	return scheme + "://" + host, true
+}
+
+func acceptsMCPStreamable(values []string) bool {
+	var jsonOK, streamOK bool
+	for _, value := range values {
+		for _, raw := range strings.Split(value, ",") {
+			base, _, _ := strings.Cut(strings.TrimSpace(raw), ";")
+			switch strings.ToLower(strings.TrimSpace(base)) {
+			case "application/json", "application/*":
+				jsonOK = true
+			case "text/event-stream", "text/*":
+				streamOK = true
+			case "*/*":
+				jsonOK = true
+				streamOK = true
+			}
+			if jsonOK && streamOK {
+				return true
+			}
+		}
+	}
+	return false
 }

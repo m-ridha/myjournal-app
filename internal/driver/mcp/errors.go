@@ -26,6 +26,7 @@ const (
 	errDescClientIDMismatch          = "Client ID does not match token."
 	errDescClientRegistrationTooBig  = "Client registration exceeds maximum size."
 	errDescDuplicateTokenParams      = "Duplicate token parameters."
+	errDescInvalidAcceptHeader       = "Accept must include application/json and text/event-stream."
 	errDescInvalidAuthCode           = "Invalid or expired authorization code."
 	errDescInvalidClientJSON         = "Invalid client registration JSON."
 	errDescInvalidClientMetadata     = "Invalid client registration metadata."
