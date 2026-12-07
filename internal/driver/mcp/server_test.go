@@ -217,8 +217,14 @@ func TestServerSecurityAndProtocolGuards(t *testing.T) {
 			{"missing header", "", http.StatusBadRequest},
 			{"json only", "application/json", http.StatusBadRequest},
 			{"event-stream only", "text/event-stream", http.StatusBadRequest},
+			{"json q=0", "application/json;q=0, text/event-stream", http.StatusBadRequest},
+			{"wildcard with json q=0", "*/*, application/json;q=0", http.StatusBadRequest},
+			{"wildcard with application/* q=0", "*/*, application/*;q=0", http.StatusBadRequest},
+			{"wildcard with event-stream q=0", "*/*, text/event-stream;q=0", http.StatusBadRequest},
+			{"wildcard q=0", "*/*;q=0", http.StatusBadRequest},
 			{"wildcard", "*/*", http.StatusOK},
 			{"parameterized json and event-stream", "application/json; charset=utf-8, text/event-stream", http.StatusOK},
+			{"positive q values", "application/json;q=0.5, text/event-stream;q=0.1", http.StatusOK},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(initPayload))

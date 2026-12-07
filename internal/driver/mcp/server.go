@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"mime"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -218,23 +220,48 @@ func canonicalOrigin(raw string) (string, bool) {
 }
 
 func acceptsMCPStreamable(values []string) bool {
-	var jsonOK, streamOK bool
+	var jsonSpec, streamSpec int
+	var jsonQ, streamQ float64
 	for _, value := range values {
 		for _, raw := range strings.Split(value, ",") {
-			base, _, _ := strings.Cut(strings.TrimSpace(raw), ";")
-			switch strings.ToLower(strings.TrimSpace(base)) {
-			case "application/json", "application/*":
-				jsonOK = true
-			case "text/event-stream", "text/*":
-				streamOK = true
-			case "*/*":
-				jsonOK = true
-				streamOK = true
+			token := strings.TrimSpace(raw)
+			if token == "" {
+				continue
 			}
-			if jsonOK && streamOK {
-				return true
+			mediaType, params, err := mime.ParseMediaType(token)
+			if err != nil {
+				continue
+			}
+			qVal, hasQ := params["q"]
+			q := 1.0
+			if hasQ {
+				parsed, err := strconv.ParseFloat(strings.TrimSpace(qVal), 64)
+				if err != nil || math.IsNaN(parsed) || parsed < 0 || parsed > 1 {
+					continue
+				}
+				q = parsed
+			}
+			switch mediaType {
+			case "application/json":
+				jsonSpec, jsonQ = bestAcceptMatch(jsonSpec, jsonQ, 3, q)
+			case "application/*":
+				jsonSpec, jsonQ = bestAcceptMatch(jsonSpec, jsonQ, 2, q)
+			case "text/event-stream":
+				streamSpec, streamQ = bestAcceptMatch(streamSpec, streamQ, 3, q)
+			case "text/*":
+				streamSpec, streamQ = bestAcceptMatch(streamSpec, streamQ, 2, q)
+			case "*/*":
+				jsonSpec, jsonQ = bestAcceptMatch(jsonSpec, jsonQ, 1, q)
+				streamSpec, streamQ = bestAcceptMatch(streamSpec, streamQ, 1, q)
 			}
 		}
 	}
-	return false
+	return jsonSpec > 0 && jsonQ > 0 && streamSpec > 0 && streamQ > 0
+}
+
+func bestAcceptMatch(currentSpec int, currentQ float64, spec int, q float64) (int, float64) {
+	if spec > currentSpec || (spec == currentSpec && q > currentQ) {
+		return spec, q
+	}
+	return currentSpec, currentQ
 }

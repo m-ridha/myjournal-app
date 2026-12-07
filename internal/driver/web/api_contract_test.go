@@ -105,6 +105,7 @@ func TestMethodNotAllowedPreservesAllowedMethods(t *testing.T) {
 		{"PATCH", "/api/v1/entries/2026-10-09", []string{"DELETE", "GET", "PUT"}, true},
 		{"POST", "/api/v1/entries", []string{"GET"}, true},
 		{"GET", "/api/v1/logout", []string{"POST"}, true},
+		{"GET", "/settings/language", []string{"POST"}, true},
 		{"POST", "/settings", []string{"GET"}, false},
 	} {
 		t.Run(tc.method+tc.path, func(t *testing.T) {

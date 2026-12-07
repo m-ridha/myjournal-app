@@ -59,7 +59,7 @@ func newLocaleRouter(cfg Options, registry provider.Catalog, clk journal.Clock, 
 	r.Use(middleware.RequestID)
 	r.Use(webMiddleware.RequestLog)
 	r.Use(webMiddleware.Recoverer(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/v1/") {
+		if isJSONErrorPath(r.URL.Path) {
 			api.WriteError(w, http.StatusInternalServerError, api.ErrorCodeInternalError, renderer.catalog.Text(i18n.KeyErrorInternal))
 			return
 		}
@@ -205,7 +205,7 @@ func newLocaleRouter(cfg Options, registry provider.Catalog, clk journal.Clock, 
 			}
 		}
 
-		if strings.HasPrefix(req.URL.Path, "/api/v1/") {
+		if isJSONErrorPath(req.URL.Path) {
 			api.WriteError(w, http.StatusMethodNotAllowed, api.ErrorCodeMethodNotAllowed, renderer.catalog.Text(i18n.KeyErrorMethodNotAllowed))
 			return
 		}
@@ -221,6 +221,10 @@ func newLocaleRouter(cfg Options, registry provider.Catalog, clk journal.Clock, 
 	})
 
 	return r
+}
+
+func isJSONErrorPath(path string) bool {
+	return strings.HasPrefix(path, "/api/v1/") || path == "/settings/language"
 }
 
 func (renderer *Renderer) renderNotFoundPage(w http.ResponseWriter, signedIn bool) {
