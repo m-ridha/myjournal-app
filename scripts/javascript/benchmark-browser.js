@@ -43,7 +43,7 @@ window.mjBenchmark = async function (date, options = {}) {
     async function save(content, timed = true) {
       const next = await request(content === current.text ? 'unchanged-save' : 'changed-save', path, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: content, baseVersion: current.version || '' })
+        body: JSON.stringify({ text: content, base_version: current.version || '' })
       }, timed);
       if (!next.exists || next.text !== content || !next.version)
         throw new Error('Invalid save acknowledgement');

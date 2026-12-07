@@ -211,10 +211,8 @@ func TestLoginFailureContentNegotiation(t *testing.T) {
 			r := httptest.NewRequest(http.MethodGet, "/api/v1/auth/google/callback", nil)
 			r.Header.Set("Accept", accept)
 			w := httptest.NewRecorder()
-			(&Server{}).writeLoginFailure(w, r, http.StatusUnauthorized, "synthetic failure")
-			if w.Code != http.StatusUnauthorized || !strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") {
-				t.Fatalf("status=%d type=%q", w.Code, w.Header().Get("Content-Type"))
-			}
+			(&Server{}).writeLoginFailure(w, r, http.StatusUnauthorized, api.ErrorCodeInvalidGrant, "synthetic failure")
+			assertJSONError(t, w, http.StatusUnauthorized, api.ErrorCodeInvalidGrant, "synthetic failure")
 		})
 	}
 }

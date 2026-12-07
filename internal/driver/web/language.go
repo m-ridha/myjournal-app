@@ -6,29 +6,36 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
+	"myjournal-app/internal/driver/web/api"
+	"myjournal-app/internal/driver/web/i18n"
 )
 
-const languageCookieName = "mj_language"
-const languagePreferenceSeconds = 365 * 24 * 60 * 60
+const (
+	languageRoutePath         = "/settings/language"
+	languageCookieName        = "mj_language"
+	languagePreferenceSeconds = 365 * 24 * 60 * 60
+	maxLanguageFormBytes      = 1024
+)
 
 func registerLanguageRoute(r chi.Router, cfg Options, renderer *Renderer) {
-	r.Post("/settings/language", func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, 1024)
+	r.Post(languageRoutePath, func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, maxLanguageFormBytes)
 		if err := r.ParseForm(); err != nil {
-			http.Error(w, renderer.catalog.Text("errors.invalidRequest"), http.StatusBadRequest)
+			api.WriteError(w, http.StatusBadRequest, api.ErrorCodeInvalidRequest, renderer.catalog.Text(i18n.KeyErrorInvalidRequest))
 			return
 		}
 		values := r.PostForm["language"]
 		if len(values) != 1 || (values[0] != "en" && values[0] != "id") {
-			http.Error(w, renderer.catalog.Text("errors.invalidRequest"), http.StatusBadRequest)
+			api.WriteError(w, http.StatusBadRequest, api.ErrorCodeInvalidRequest, renderer.catalog.Text(i18n.KeyErrorInvalidRequest))
 			return
 		}
 		setLanguageCookie(w, values[0], cfg.HTTPS)
-		if _, original, ok := publicRoute(r.PostFormValue("returnTo")); ok {
+		if _, original, ok := publicRoute(r.PostFormValue("return_to")); ok {
 			http.Redirect(w, r, localizedPublicPath(values[0], original), http.StatusSeeOther)
 			return
 		}
-		http.Redirect(w, r, languageReturnPath(r.PostFormValue("returnTo")), http.StatusSeeOther)
+		http.Redirect(w, r, languageReturnPath(r.PostFormValue("return_to")), http.StatusSeeOther)
 	})
 }
 

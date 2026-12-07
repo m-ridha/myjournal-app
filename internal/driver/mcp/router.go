@@ -13,6 +13,8 @@ import (
 	webMiddleware "myjournal-app/internal/driver/web/middleware"
 )
 
+const requestTimeout = 30 * time.Second
+
 // Options configures the top-level MCP HTTP router.
 type Options struct {
 	BaseURL string
@@ -90,9 +92,9 @@ func applyMCPMiddleware(r chi.Router, https bool) {
 	r.Use(middleware.RequestID)
 	r.Use(webMiddleware.RequestLog)
 	r.Use(webMiddleware.Recoverer(func(w http.ResponseWriter, _ *http.Request) {
-		writeJSONMessage(w, http.StatusInternalServerError, "unable to complete the request")
+		writeOAuthError(w, http.StatusInternalServerError, errCodeServerError, errDescServerError)
 	}))
-	r.Use(middleware.Timeout(30 * time.Second))
+	r.Use(middleware.Timeout(requestTimeout))
 }
 
 func noindexHeaders(next http.Handler) http.Handler {
@@ -126,8 +128,7 @@ func methodNotAllowedHandler(router chi.Router) http.HandlerFunc {
 				w.Header().Add("Allow", method)
 			}
 		}
-		w.Header().Set("Cache-Control", "no-store")
-		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		writeOAuthError(w, http.StatusMethodNotAllowed, errCodeMethodNotAllowed, errDescMethodNotAllowed)
 	}
 }
 

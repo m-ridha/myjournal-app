@@ -196,7 +196,7 @@ async def run_browser(base, axe_script, screenshot_dir):
             api = base + '/api/v1/entries/2020-01-01'
             current = await (await context.request.get(api)).json()
             response = await context.request.put(api, data={
-                'text': 'Synthetic external update ' + theme, 'baseVersion': current['version']})
+                'text': 'Synthetic external update ' + theme, 'base_version': current['version']})
             assert response.status == 200
             await page.locator('[data-entry-save]').click()
             await expect(page.locator('[data-entry-conflict]')).to_be_visible()

@@ -23,7 +23,7 @@ func collapseProvider(t *testing.T, block func(http.ResponseWriter, *http.Reques
 	t.Helper()
 	fake := &fakeDrive{files: map[string]*drive.File{}, bodies: map[string][]byte{}, pageSize: 1000}
 	counts := &benchmarkRequests{counts: make(map[string]int)}
-	p := New(Config{ClientID: "synthetic-client", ClientSecret: "synthetic-secret"})
+	p := mustNewProvider(t, Config{ClientID: "synthetic-client", ClientSecret: "synthetic-secret"})
 	handler := counts.handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if block != nil && block(w, r) {
 			return

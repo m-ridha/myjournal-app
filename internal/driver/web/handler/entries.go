@@ -15,6 +15,14 @@ import (
 
 	"myjournal-app/internal/core/journal"
 	"myjournal-app/internal/driver/web/api"
+	"myjournal-app/internal/driver/web/i18n"
+)
+
+const (
+	defaultEntriesPage = 1
+	defaultEntriesSize = 20
+	// MaxSaveRequestBytes caps the JSON envelope, not the character count.
+	MaxSaveRequestBytes = 1 << 20
 )
 
 func (s *Server) ListEntries(w http.ResponseWriter, r *http.Request, params api.ListEntriesParams) {
@@ -25,12 +33,12 @@ func (s *Server) ListEntries(w http.ResponseWriter, r *http.Request, params api.
 		return
 	}
 
-	page := 1
+	page := defaultEntriesPage
 	if params.Page != nil {
 		page = *params.Page
 	}
 
-	size := 20
+	size := defaultEntriesSize
 	if params.Size != nil {
 		size = *params.Size
 	}
@@ -96,24 +104,24 @@ func (s *Server) SaveEntry(w http.ResponseWriter, r *http.Request, date openapi_
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			api.WriteError(w, http.StatusRequestEntityTooLarge, s.message("errors.requestTooLarge"))
+			api.WriteError(w, http.StatusRequestEntityTooLarge, api.ErrorCodeRequestTooLarge, s.message(i18n.KeyErrorRequestTooLarge))
 		} else {
-			api.WriteError(w, http.StatusBadRequest, s.message("errors.invalidRequest"))
+			api.WriteError(w, http.StatusBadRequest, api.ErrorCodeInvalidRequest, s.message(i18n.KeyErrorInvalidRequest))
 		}
 		return
 	}
 	// Pointers distinguish explicit empty strings from absent or null fields.
 	var req struct {
 		Text        *string `json:"text"`
-		BaseVersion *string `json:"baseVersion"`
+		BaseVersion *string `json:"base_version"`
 	}
 	if !utf8.Valid(payload) || json.Unmarshal(payload, &req) != nil || req.Text == nil || req.BaseVersion == nil {
-		api.WriteError(w, http.StatusBadRequest, s.message("errors.invalidRequest"))
+		api.WriteError(w, http.StatusBadRequest, api.ErrorCodeInvalidRequest, s.message(i18n.KeyErrorInvalidRequest))
 		return
 	}
 
 	if errors.Is(validateJSONUnicode(payload), journal.ErrInvalidText) {
-		api.WriteError(w, http.StatusBadRequest, s.message("errors.invalidText"))
+		api.WriteError(w, http.StatusBadRequest, api.ErrorCodeInvalidText, s.message(i18n.KeyErrorInvalidText))
 		return
 	}
 	base := journal.Version(*req.BaseVersion)
@@ -155,7 +163,7 @@ func (s *Server) GetCalendar(w http.ResponseWriter, r *http.Request, params api.
 
 	monthKey, err := time.Parse("2006-01", params.Month)
 	if err != nil || monthKey.Year() < 1 {
-		api.WriteError(w, http.StatusBadRequest, s.message("errors.invalidRequest"))
+		api.WriteError(w, http.StatusBadRequest, api.ErrorCodeInvalidRequest, s.message(i18n.KeyErrorInvalidRequest))
 		return
 	}
 
@@ -184,9 +192,6 @@ func (s *Server) GetCalendar(w http.ResponseWriter, r *http.Request, params api.
 func toOpenAPIDate(d civil.Date) openapi_types.Date {
 	return openapi_types.Date{Time: time.Date(d.Year, time.Month(d.Month), d.Day, 0, 0, 0, 0, time.UTC)}
 }
-
-// MaxSaveRequestBytes caps the JSON envelope, not the character count.
-const MaxSaveRequestBytes = 1 << 20
 
 // encoding/json replaces unpaired UTF-16 escapes; reject them instead of changing text.
 // Called only after JSON syntax validation, so each escape has a complete operand.

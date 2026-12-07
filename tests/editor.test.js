@@ -84,11 +84,31 @@ async function run() {
     assert(blank.calls.length === 1 && !blank.values.has(key), 'reverted empty draft does not write or retain a backup');
   }
 
-  let f = setup({ draft: { text: 'recovered', baseVersion: 'old', versionKnown: true } }); await tick();
+  const oldDraft = setup({ draft: { text: 'old backup', baseVersion: 'old', versionKnown: true } });
+  await tick();
+  assert(oldDraft.text.value === 'server' && oldDraft.panel.hidden, 'camelCase drafts are not recovered');
+  assert(oldDraft.calls.length === 1, 'an obsolete draft never triggers a write');
+
+  const unknownVersion = setup({ draft: { text: 'unverified backup', base_version: '', version_known: false } });
+  await tick();
+  assert(unknownVersion.text.value === 'unverified backup' && unknownVersion.panel.hidden, 'draft with unknown version is restored without a conflict');
+  await unknownVersion.advance(5000);
+  assert(unknownVersion.calls.length === 1, 'restored draft still requires review before saving');
+  const backup = JSON.parse(unknownVersion.values.get(key));
+  assert(Object.keys(backup).length === 3 && backup.text === 'unverified backup' && backup.base_version === 'v1' && backup.version_known === true,
+    'restored backup records only the snake_case fields and the loaded version');
+  unknownVersion.queue.push(response('unverified backup', 'v2'));
+  unknownVersion.save.fire('click');
+  await tick();
+  const request = JSON.parse(unknownVersion.calls[1].options.body);
+  assert(Object.keys(request).length === 2 && request.text === 'unverified backup' && request.base_version === 'v1',
+    'save sends only text and the snake_case base version');
+
+  let f = setup({ draft: { text: 'recovered', base_version: 'old', version_known: true } }); await tick();
   assert(f.text.value === 'recovered' && f.status.textContent === 'editor.conflict', 'server text must not replace draft');
   let warned = false; f.winEvents.beforeunload({ preventDefault() { warned = true; } }); assert(warned, 'restored draft must be dirty');
   f.queue.push(response('', '', 409)); f.save.fire('click'); await tick();
-  assert(JSON.parse(f.calls[1].options.body).baseVersion === 'old', 'recovered draft must retain stale version');
+  assert(JSON.parse(f.calls[1].options.body).base_version === 'old', 'recovered draft must retain stale version');
   assert(f.text.value === 'recovered' && f.values.has(key) && !f.save.disabled, 'conflict must retain text and enable retry');
 
   f = setup(); await tick(); f.input('sent'); const pendingSave = deferred(); f.queue.push(pendingSave.promise);
@@ -96,7 +116,7 @@ async function run() {
   assert(f.save.disabled && f.calls.length === 2, 'typing must not permit overlapping saves');
   pendingSave.resolve(response('sent', 'v2')); await tick();
   assert(f.text.value === 'later' && f.status.textContent === 'editor.unsaved' && !f.editor.classList.contains('is-saved'), 'unsent text must not be marked saved');
-  assert(JSON.parse(f.values.get(key)).text === 'later' && JSON.parse(f.values.get(key)).baseVersion === 'v2', 'later draft needs latest acknowledged version');
+  assert(JSON.parse(f.values.get(key)).text === 'later' && JSON.parse(f.values.get(key)).base_version === 'v2', 'later draft needs latest acknowledged version');
   f.queue.push(response('later', 'v3')); f.save.fire('click'); await tick();
   assert(!f.values.has(key) && f.editor.classList.contains('is-saved'), 'matching saved snapshot clears draft');
 
@@ -120,7 +140,7 @@ async function run() {
   const oversizedSave = deferred(); f.queue.push(oversizedSave.promise); f.save.fire('click');
   f.input('newer oversized draft'); oversizedSave.resolve(response('', '', 413)); await tick();
   assert(f.status.textContent.includes('editor.saveTooLarge') && !f.status.textContent.includes('editor.saveFailed'), '413 must explain the size limit instead of a generic failure');
-  assert(f.text.value === 'newer oversized draft' && JSON.parse(f.values.get(key)).text === 'newer oversized draft' && JSON.parse(f.values.get(key)).baseVersion === 'v1' && !f.save.disabled, '413 preserves current text, backup, base version, and editing');
+  assert(f.text.value === 'newer oversized draft' && JSON.parse(f.values.get(key)).text === 'newer oversized draft' && JSON.parse(f.values.get(key)).base_version === 'v1' && !f.save.disabled, '413 preserves current text, backup, base version, and editing');
   let sizeWarned = false; f.winEvents.beforeunload({ preventDefault() { sizeWarned = true; } });
   assert(sizeWarned && !f.editor.classList.contains('is-saved'), 'rejected text remains unsaved with a leave warning');
   const rejectedBackup = f.values;
@@ -137,18 +157,18 @@ async function run() {
   assert(f.save.disabled && f.text.readOnly, 'cannot edit or save before base version is known'); loading.resolve(response('server')); await tick();
   assert(f.text.value === 'typed during load' && f.values.has(key) && !f.text.readOnly, 'load must preserve programmatic input and unlock after success');
 
-  const recovery = deferred(); f = setup({ initial: recovery.promise, draft: { text: 'old text', baseVersion: 'old', versionKnown: true } });
-  f.input('edited recovery'); assert(JSON.parse(f.values.get(key)).versionKnown, 'typing while loading must retain recovered version knowledge');
+  const recovery = deferred(); f = setup({ initial: recovery.promise, draft: { text: 'old text', base_version: 'old', version_known: true } });
+  f.input('edited recovery'); assert(JSON.parse(f.values.get(key)).version_known, 'typing while loading must retain recovered version knowledge');
   recovery.resolve(response('new server', 'new')); await tick(); f.queue.push(response('', '', 409)); f.save.fire('click'); await tick();
-  assert(JSON.parse(f.calls[1].options.body).baseVersion === 'old', 'typing during recovery must not silently adopt new server version');
+  assert(JSON.parse(f.calls[1].options.body).base_version === 'old', 'typing during recovery must not silently adopt new server version');
 
-  f = setup({ initial: response('', '', 503), draft: { text: '', baseVersion: 'old', versionKnown: true } }); await tick();
+  f = setup({ initial: response('', '', 503), draft: { text: '', base_version: 'old', version_known: true } }); await tick();
   assert(f.retry.hidden === false && f.save.disabled && f.text.readOnly, 'failed load offers retry while preserving read-only text');
   f.queue.push(response('server', 'new')); f.retry.fire('click'); await tick();
   assert(f.text.value === '' && !f.save.disabled && f.values.has(key), 'retry must preserve recovered empty draft');
 
   const scopedLegacyKey = `mj-draft:v2:account-a:${date}`;
-  const legacyRecord = JSON.stringify({ text: 'older private text', baseVersion: 'old', versionKnown: true });
+  const legacyRecord = JSON.stringify({ text: 'older private text', base_version: 'old', version_known: true });
   const ignoredLegacyCases = [
     ['date-only backup', []],
     ['another account', [[`mj-draft:v2:account-b:${date}`, legacyRecord]]],
@@ -226,7 +246,7 @@ async function run() {
   f = setup({ signOut: true, storageThrows: true }); f.button.fire('click'); await tick();
   assert(f.calls.length === 0 && f.status.textContent === 'settings.draftCleanupFailed', 'cleanup failure must be visible before signout');
 
-  const failedTab = new Map([[key, JSON.stringify({ text: 'recover me', baseVersion: 'v1', versionKnown: true })]]);
+  const failedTab = new Map([[key, JSON.stringify({ text: 'recover me', base_version: 'v1', version_known: true })]]);
   const failedLocal = new Map([[`mj-draft:${date}`, 'older draft'], [`mj-draft:v2:account-a:${date}`, 'scoped backup']]);
   f = setup({ signOut: true, sessionValues: failedTab, localValues: failedLocal });
   const logout = deferred(); f.queue.shift(); f.queue.push(logout.promise); f.button.fire('click'); await tick();
@@ -239,13 +259,13 @@ async function run() {
   f.input('still editable'); f.queue.push(response('still editable', 'v2')); f.save.fire('click'); await tick();
   assert(!f.values.has(key) && f.editor.classList.contains('is-saved'), 'editor can save after failed logout');
 
-  f = setup({ signOut: true, draft: { text: 'retain on network failure', baseVersion: 'v1', versionKnown: true }, legacy: 'retain legacy' });
+  f = setup({ signOut: true, draft: { text: 'retain on network failure', base_version: 'v1', version_known: true }, legacy: 'retain legacy' });
   f.queue.shift(); f.queue.push(Promise.reject(new Error('network failure'))); f.button.fire('click'); await tick();
   assert(f.values.has(key) && f.localValues.has(`mj-draft:${date}`) && !f.localValues.has('mj-signout:account-a') && !f.button.disabled, 'network failure must preserve backups without broadcasting');
   f.queue.push({ ok: true }); f.button.fire('click'); await tick();
   assert(!f.values.has(key) && !f.localValues.has(`mj-draft:${date}`) && f.localValues.has('mj-signout:account-a'), 'successful retry can finalize cleanup');
 
-  f = setup({ signOut: true, draft: { text: 'cleanup failure', baseVersion: 'v1', versionKnown: true } });
+  f = setup({ signOut: true, draft: { text: 'cleanup failure', base_version: 'v1', version_known: true } });
   const remove = sessionStorage.removeItem;
   sessionStorage.removeItem = (k) => { if (k === key) throw new Error('cleanup denied'); remove(k); };
   f.queue.shift(); f.queue.push({ ok: true }); f.button.fire('click'); await tick();
@@ -255,33 +275,33 @@ async function run() {
 
   f = setup(); await tick(); f.input('open tab'); f.winEvents.storage({ key: 'mj-signout:account-a' }); f.input('later input');
   assert(f.save.disabled && !f.values.has(key), 'signed-out tabs must stop rewriting drafts');
-  f = setup({ draft: { text: 'mine', baseVersion: 'old', versionKnown: true } }); await tick();
+  f = setup({ draft: { text: 'mine', base_version: 'old', version_known: true } }); await tick();
   assert(!f.panel.hidden, 'stale recovered backup must offer conflict actions');
   f.queue.push(response('other', 'latest'), response('mine', 'saved'));
   f.mine.fire('click'); await tick();
   assert(f.calls[1].options.headers['Cache-Control'] === 'no-store', 'conflict resolution bypasses server content cache');
-  assert(JSON.parse(f.calls[2].options.body).baseVersion === 'latest' && f.panel.hidden && !f.values.has(key), 'keep mine must save against fetched version');
+  assert(JSON.parse(f.calls[2].options.body).base_version === 'latest' && f.panel.hidden && !f.values.has(key), 'keep mine must save against fetched version');
 
-  f = setup({ draft: { text: 'mine', baseVersion: 'old', versionKnown: true } }); await tick();
+  f = setup({ draft: { text: 'mine', base_version: 'old', version_known: true } }); await tick();
   window.confirm = () => false; f.other.fire('click'); await tick();
   assert(f.text.value === 'mine' && f.calls.length === 1, 'cancel must preserve mine without a request');
   window.confirm = () => true; f.queue.push(response('other', 'latest')); f.other.fire('click'); await tick();
   assert(f.text.value === 'other' && !f.values.has(key) && f.panel.hidden, 'load other must accept saved text and clear this tab backup');
 
-  f = setup({ draft: { text: 'mine', baseVersion: 'old', versionKnown: true } }); await tick();
+  f = setup({ draft: { text: 'mine', base_version: 'old', version_known: true } }); await tick();
   f.queue.push(response('other', 'latest')); f.both.fire('click'); await tick();
   assert(f.text.value === 'mine\n\nother' && f.calls.length === 2 && f.values.has(key), 'keep both must combine without auto-saving');
   f.queue.push(response('', '', 409)); f.save.fire('click'); await tick();
   assert(!f.panel.hidden && f.text.value === 'mine\n\nother', 'a second concurrent writer must conflict without losing combined text');
 
-  f = setup({ draft: { text: 'mine', baseVersion: 'old', versionKnown: true } }); await tick();
+  f = setup({ draft: { text: 'mine', base_version: 'old', version_known: true } }); await tick();
   f.queue.push(response('', '', 503)); f.mine.fire('click'); await tick();
   assert(f.text.value === 'mine' && !f.panel.hidden && !f.mine.disabled && f.status.textContent.includes('editor.resolveFailed'), 'failed resolution must preserve draft and allow retry');
 
-  f = setup({ draft: { text: 'mine', baseVersion: 'old', versionKnown: true } }); await tick();
+  f = setup({ draft: { text: 'mine', base_version: 'old', version_known: true } }); await tick();
   f.queue.push(response('', '')); const mineSave = deferred(); f.queue.push(mineSave.promise);
   f.mine.fire('click'); await tick();
-  assert(JSON.parse(f.calls[2].options.body).baseVersion === '', 'keep mine can restore a remotely deleted entry against empty version');
+  assert(JSON.parse(f.calls[2].options.body).base_version === '', 'keep mine can restore a remotely deleted entry against empty version');
   f.input('newer text'); mineSave.resolve(response('mine', 'restored')); await tick();
   assert(f.text.value === 'newer text' && f.status.textContent === 'editor.unsaved', 'keep mine acknowledgement must preserve newer typing');
 
@@ -306,7 +326,7 @@ async function run() {
   f.old.fire('click');
   const migrated = JSON.parse(f.values.get(key));
   assert(f.text.value === 'older private text' && migrated.text === 'older private text', 'only the current account draft is migrated');
-  assert(migrated.baseVersion === 'old' && migrated.versionKnown && !oldScoped.has(scopedLegacyKey), 'migration must retain the old scoped version');
+  assert(migrated.base_version === 'old' && migrated.version_known && !oldScoped.has(scopedLegacyKey), 'migration must retain the old scoped version');
   assert(oldScoped.get(`mj-draft:${date}`) === 'unbound private text', 'account-scoped migration leaves the unbound backup intact');
   f.text.fire('blur');
   f.winEvents.pagehide();
@@ -331,36 +351,36 @@ async function run() {
     assert(!f.calls[2].options?.method && f.calls.length === 3, 'retry must read matching saved text without another PUT');
     assert(!f.values.has(key) && f.editor.classList.contains('is-saved'), 'matching read acknowledges the uncertain snapshot');
     f.input('next'); f.queue.push(response('next', 'v3')); await f.advance(5000);
-    assert(JSON.parse(f.calls[3].options.body).baseVersion === 'v2', 'follow-up autosave uses verified version');
+    assert(JSON.parse(f.calls[3].options.body).base_version === 'v2', 'follow-up autosave uses verified version');
   }
   f = setup(); await tick(); f.input('uncertain'); f.queue.push(response('', '', 503)); f.save.fire('click'); await tick();
   const verifying = deferred(); f.queue.push(verifying.promise); f.save.fire('click'); await tick();
   f.input('typed during verification'); f.save.fire('click');
   assert(f.calls.length === 3 && f.save.disabled && !f.text.readOnly, 'verification serializes saves while allowing typing');
   verifying.resolve(response('uncertain', 'v2')); await tick();
-  assert(f.text.value === 'typed during verification' && f.status.textContent === 'editor.unsaved' && JSON.parse(f.values.get(key)).baseVersion === 'v2', 'verified snapshot must preserve later edits and their backup');
+  assert(f.text.value === 'typed during verification' && f.status.textContent === 'editor.unsaved' && JSON.parse(f.values.get(key)).base_version === 'v2', 'verified snapshot must preserve later edits and their backup');
 
   f = setup(); await tick(); f.input('mine'); f.queue.push(response('', '', 503)); f.save.fire('click'); await tick();
   f.queue.push(response('server', 'v1'), response('mine', 'v2')); f.save.fire('click'); await tick();
-  assert(!f.calls[2].options?.method && f.calls[3].options.method === 'PUT' && JSON.parse(f.calls[3].options.body).baseVersion === 'v1', 'uncommitted retry keeps original conditional version');
+  assert(!f.calls[2].options?.method && f.calls[3].options.method === 'PUT' && JSON.parse(f.calls[3].options.body).base_version === 'v1', 'uncommitted retry keeps original conditional version');
 
   f = setup(); await tick(); f.input('mine'); f.queue.push(response('', '', 503)); f.save.fire('click'); await tick();
   f.queue.push(response('external change', 'v9'), response('', '', 409)); f.save.fire('click'); await tick();
-  assert(JSON.parse(f.calls[3].options.body).baseVersion === 'v1' && !f.panel.hidden && f.text.value === 'mine' && f.values.has(key), 'verification must never silently rebase different server text');
+  assert(JSON.parse(f.calls[3].options.body).base_version === 'v1' && !f.panel.hidden && f.text.value === 'mine' && f.values.has(key), 'verification must never silently rebase different server text');
 
   for (const failedRead of [() => response('', '', 401), () => response('', '', 503),
   () => Promise.reject(new Error('offline')), () => ({ ok: true, status: 200, json: async () => ({ text: 'mine', version: '', exists: true }) })]) {
     f = setup(); await tick(); f.input('mine'); f.queue.push(response('', '', 503)); f.save.fire('click'); await tick();
     f.queue.push(failedRead()); f.save.fire('click'); await tick();
     assert(f.calls.length === 3 && !f.calls[2].options?.method && f.text.value === 'mine' && f.values.has(key) && !f.save.disabled, 'failed verification must retain draft without a PUT');
-    assert(JSON.parse(f.values.get(key)).baseVersion === 'v1', 'failed verification retains original version');
+    assert(JSON.parse(f.values.get(key)).base_version === 'v1', 'failed verification retains original version');
     f.text.fire('blur'); await f.advance(10000); assert(f.calls.length === 3, 'failed verification must keep autosave paused');
   }
 
   f = setup(); await tick(); f.input('snapshot'); f.queue.push(response('', '', 503)); f.save.fire('click'); await tick();
   const unchangedRead = deferred(); f.queue.push(unchangedRead.promise, response('snapshot', 'v2')); f.save.fire('click'); await tick();
   f.input('newer while reading'); unchangedRead.resolve(response('server', 'v1')); await tick();
-  assert(JSON.parse(f.calls[3].options.body).text === 'snapshot' && f.text.value === 'newer while reading' && JSON.parse(f.values.get(key)).baseVersion === 'v2', 'read-before-retry uploads its snapshot and retains later typing');
+  assert(JSON.parse(f.calls[3].options.body).text === 'snapshot' && f.text.value === 'newer while reading' && JSON.parse(f.values.get(key)).base_version === 'v2', 'read-before-retry uploads its snapshot and retains later typing');
 
   f = setup(); await tick(); f.input(''); f.queue.push(response('', '', 503)); f.save.fire('click'); await tick();
   f.queue.push({ ok: true, status: 200, json: async () => ({ exists: false, text: '', version: '' }) }); f.save.fire('click'); await tick();
@@ -392,7 +412,7 @@ async function run() {
   autoPending.resolve(response('snapshot', 'v2')); await tick();
   assert(f.status.textContent === 'editor.unsaved' && JSON.parse(f.values.get(key)).text === 'newer', 'later edits remain dirty after autosave');
   f.queue.push(response('newer', 'v3')); await f.advance(5000);
-  assert(f.calls.length === 3 && JSON.parse(f.calls[2].options.body).baseVersion === 'v2' && !f.values.has(key), 'follow-up autosave uses returned version');
+  assert(f.calls.length === 3 && JSON.parse(f.calls[2].options.body).base_version === 'v2' && !f.values.has(key), 'follow-up autosave uses returned version');
 
   for (const failure of [response('', '', 401), response('', '', 409), response('', '', 413), response('', '', 503), Promise.reject(new Error('offline'))]) {
     f = setup(); await tick(); f.input('preserve'); f.queue.push(failure); await f.advance(5000);
@@ -404,12 +424,12 @@ async function run() {
     assert(f.calls.length === 4 && !f.values.has(key), 'successful manual retry resumes autosave');
   }
 
-  f = setup({ draft: { text: 'review me', baseVersion: 'v1', versionKnown: true } }); await tick();
+  f = setup({ draft: { text: 'review me', base_version: 'v1', version_known: true } }); await tick();
   f.text.fire('blur'); f.winEvents.pagehide?.(); await f.advance(10000);
   assert(f.calls.length === 1 && f.values.has(key), 'restored draft waits for review before autosave');
   f.input('reviewed'); f.queue.push(response('reviewed', 'v2')); await f.advance(5000); assert(f.calls.length === 2, 'editing a restored draft opts into autosave');
 
-  f = setup({ draft: { text: 'mine', baseVersion: 'old', versionKnown: true } }); await tick();
+  f = setup({ draft: { text: 'mine', base_version: 'old', version_known: true } }); await tick();
   f.input('edited conflict'); await f.advance(5000); assert(f.calls.length === 1, 'typing must not bypass conflict controls');
   f.queue.push(response('other', 'v2')); f.both.fire('click'); await tick();
   f.text.fire('blur'); f.winEvents.pagehide?.(); await f.advance(10000);
@@ -426,7 +446,7 @@ async function run() {
     f.queue.push(response('theirs', 'v2')); f[choice].fire('click'); await tick(); await f.advance(10000);
     assert(f.calls.length === 3, 'conflict resolution must not autosave review output by itself');
     f.input('reviewed resolution'); f.queue.push(response('reviewed resolution', 'v3')); await f.advance(5000);
-    assert(f.calls.length === 4 && JSON.parse(f.calls[3].options.body).baseVersion === 'v2', 'reviewed edits after resolution must resume autosave against latest version');
+    assert(f.calls.length === 4 && JSON.parse(f.calls[3].options.body).base_version === 'v2', 'reviewed edits after resolution must resume autosave against latest version');
   }
 
   f = setup(); await tick(); f.input('manual first'); f.queue.push(response('manual first', 'v2')); f.save.fire('click'); await tick(); await f.advance(10000);
@@ -443,7 +463,7 @@ async function run() {
   f = setup(); await tick(); f.input('leaving while saving'); const active = deferred(); f.queue.push(active.promise); await f.advance(5000);
   f.input('newer leaving'); f.winEvents.pagehide(); assert(f.calls.length === 2 && JSON.parse(f.values.get(key)).text === 'newer leaving', 'pagehide during a save preserves newest draft without overlapping requests');
   active.resolve(response('leaving while saving', 'v2')); await tick();
-  assert(JSON.parse(f.values.get(key)).baseVersion === 'v2', 'unflushed pagehide text retains acknowledged follow-up version');
+  assert(JSON.parse(f.values.get(key)).base_version === 'v2', 'unflushed pagehide text retains acknowledged follow-up version');
 
   f = setup(); await tick(); f.input('signed out'); f.winEvents.storage({ key: 'mj-signout:account-a' }); await f.advance(10000);
   assert(f.calls.length === 1 && !f.values.has(key), 'sign-out cancels autosave without recreating drafts');
@@ -462,7 +482,7 @@ async function run() {
   deletePending.resolve({ ok: true, status: 204 }); await tick();
   assert(f.values.has('mj-draft:v3:account-a:2019-01-01') && f.text.value === '' && !f.values.has(key) && f.status.textContent === 'editor.deleted' && f.trash.hidden && !f.text.readOnly, 'confirmed trash clears only acknowledged text/backup and permits a fresh entry');
   f.input('recreated'); f.queue.push(response('recreated', 'new')); await f.advance(5000);
-  assert(JSON.parse(f.calls[2].options.body).baseVersion === '' && !f.trash.hidden, 'writing after delete creates against empty version');
+  assert(JSON.parse(f.calls[2].options.body).base_version === '' && !f.trash.hidden, 'writing after delete creates against empty version');
 
   for (const failure of [{ ok: false, status: 401 }, { ok: false, status: 503 }, { ok: false, status: 404 }, Promise.reject(new Error('offline'))]) {
     f = setup(); await tick(); f.input('retain after failed delete'); f.queue.push(failure); f.trash.fire('click'); await tick();
@@ -496,7 +516,7 @@ async function run() {
     assert(f.editor.classList.contains('is-saved') && !f.values.has(key), 'acknowledged manual recovery can restore saved presentation');
   }
 
-  f = setup({ signOut: true, draft: { text: 'preserve on cancel', baseVersion: 'v1', versionKnown: true } }); f.queue.shift(); window.confirm = () => false; f.disconnect.fire('click'); await tick();
+  f = setup({ signOut: true, draft: { text: 'preserve on cancel', base_version: 'v1', version_known: true } }); f.queue.shift(); window.confirm = () => false; f.disconnect.fire('click'); await tick();
   assert(f.calls.length === 0 && f.values.has(key), 'cancelled disconnect leaves connection and drafts untouched');
   window.confirm = () => true; const disconnecting = deferred(); f.queue.push(disconnecting.promise); f.disconnect.fire('click'); await tick();
   assert(f.calls.length === 1 && f.calls[0].url === '/api/v1/disconnect' && f.button.disabled && f.disconnect.disabled && f.values.has(key), 'disconnect calls revoke endpoint and locks both actions without clearing backups');
@@ -505,7 +525,7 @@ async function run() {
   f.localValues.set('mj-theme', 'dark'); f.values.set('mj-draft:v3:account-b:2020-01-01', 'other account'); f.queue.push({ ok: true, status: 204 }); f.disconnect.fire('click'); await tick();
   assert(!f.values.has(key) && f.values.has('mj-draft:v3:account-b:2020-01-01') && f.localValues.has('mj-theme') && f.localValues.has('mj-signout:account-a') && window.location.href === '/', 'successful disconnect cleans current account and broadcasts only after acknowledgement');
 
-  f = setup({ signOut: true, draft: { text: 'retry cleanup', baseVersion: 'v1', versionKnown: true } }); f.queue.shift(); f.queue.push({ ok: true, status: 204 });
+  f = setup({ signOut: true, draft: { text: 'retry cleanup', base_version: 'v1', version_known: true } }); f.queue.shift(); f.queue.push({ ok: true, status: 204 });
   const removeAfterDisconnect = sessionStorage.removeItem; sessionStorage.removeItem = k => { if (k === key) throw new Error('cleanup denied'); removeAfterDisconnect(k); };
   f.disconnect.fire('click'); await tick(); assert(f.status.textContent === 'settings.signedOutCleanupFailed' && !f.disconnect.disabled && f.button.disabled, 'confirmed disconnect with cleanup failure permits only cleanup retry');
   sessionStorage.removeItem = removeAfterDisconnect; f.disconnect.fire('click'); await tick(); assert(f.calls.length === 1 && !f.values.has(key), 'cleanup retry never repeats revocation');
@@ -518,7 +538,7 @@ async function run() {
   assert(f.calls.length === expiredCalls && !f.text.readOnly && JSON.parse(f.values.get(key)).text === 'later typing after expiry', '401 pauses idle/blur/pagehide writes and keeps later typing');
   f.queue.push(response('server', 'v1'), response('later typing after expiry', 'v2')); f.save.fire('click'); await tick();
   assert(f.auth.hidden && f.calls[expiredCalls].options.cache === 'no-store' && f.calls[expiredCalls + 1].options.method === 'PUT' && !f.values.has(key), 'manual retry after reconnect verifies fresh content before saving');
-  f = setup({ draft: { text: 'recovered after expiry', baseVersion: 'v0', versionKnown: true }, initial: response('', '', 401) }); await tick();
+  f = setup({ draft: { text: 'recovered after expiry', base_version: 'v0', version_known: true }, initial: response('', '', 401) }); await tick();
   assert(!f.auth.hidden && f.text.value === 'recovered after expiry' && f.values.has(key) && !f.retry.hidden && f.save.disabled, 'initial 401 retains recovered text and requires valid load');
   f = setup(); await tick(); f.queue.push(response('', '', 401)); f.trash.fire('click'); await tick();
   assert(!f.auth.hidden && f.text.value === 'server' && f.values.has(key) && !localStorage.getItem('mj-signout:account-a'), 'DELETE 401 preserves text and does not announce logout');
@@ -526,7 +546,7 @@ async function run() {
   assert(!f.auth.hidden && f.values.get(key) === 'recovery' && window.location.href === '', 'disconnect 401 preserves session drafts and offers reconnect');
   f = setup({ storageThrows: true }); await tick(); f.input('copy this text'); f.queue.push(response('', '', 401)); f.save.fire('click'); await tick();
   assert(!f.auth.hidden && f.text.value === 'copy this text' && window.location.href === '' && f.status.textContent.includes('editor.backupUnavailable'), '401 with blocked storage retains text and truthful backup warning');
-  f = setup({ draft: { text: 'mine', baseVersion: 'old', versionKnown: true }, initial: response('other', 'new') }); await tick(); f.queue.push(response('', '', 401)); f.mine.fire('click'); await tick();
+  f = setup({ draft: { text: 'mine', base_version: 'old', version_known: true }, initial: response('other', 'new') }); await tick(); f.queue.push(response('', '', 401)); f.mine.fire('click'); await tick();
   assert(!f.auth.hidden && f.text.value === 'mine' && f.values.has(key) && f.calls.length === 2, '401 during conflict resolution preserves mine without PUT');
   output('PASS editor interaction regressions');
 }

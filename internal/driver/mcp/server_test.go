@@ -160,6 +160,9 @@ func TestServerSecurityAndProtocolGuards(t *testing.T) {
 				res := httptest.NewRecorder()
 				srv.ServeHTTP(res, req)
 				assert.Equal(t, tc.status, res.Code)
+				if tc.status == http.StatusForbidden {
+					assert.JSONEq(t, `{"error":"cross_origin_forbidden","error_description":"Origin not allowed."}`, res.Body.String())
+				}
 			})
 		}
 	})
@@ -171,6 +174,76 @@ func TestServerSecurityAndProtocolGuards(t *testing.T) {
 			srv.ServeHTTP(res, req)
 			assert.Equal(t, http.StatusMethodNotAllowed, res.Code)
 			assert.Equal(t, http.MethodPost, res.Header().Get("Allow"))
+			assert.Equal(t, "application/json", res.Header().Get("Content-Type"))
+			assert.Equal(t, "no-store", res.Header().Get("Cache-Control"))
+			assert.JSONEq(t, `{"error":"method_not_allowed","error_description":"Method not allowed."}`, res.Body.String())
+		}
+	})
+
+	t.Run("Non-JSON Content-Type returns 415 with unified error envelope", func(t *testing.T) {
+		ctSrv, ctCodec, _ := newTestMCPServer(t, clk, "https://myjournal.ink", nil)
+		tok := issueTestAccessToken(t, ctCodec, "https://myjournal.ink", connection.LocalID, "dev", now, now.Add(time.Hour))
+		for _, tc := range []struct {
+			name        string
+			contentType string
+		}{
+			{"missing header", ""},
+			{"plain text", "text/plain"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(initPayload))
+				req.Header.Set("Authorization", "Bearer "+tok)
+				if tc.contentType != "" {
+					req.Header.Set("Content-Type", tc.contentType)
+				}
+				res := httptest.NewRecorder()
+				ctSrv.ServeHTTP(res, req)
+				assert.Equal(t, http.StatusUnsupportedMediaType, res.Code)
+				assert.Equal(t, "application/json", res.Header().Get("Content-Type"))
+				assert.Equal(t, "no-store", res.Header().Get("Cache-Control"))
+				assert.JSONEq(t, `{"error":"unsupported_media_type","error_description":"Content-Type must be application/json."}`, res.Body.String())
+			})
+		}
+	})
+
+	t.Run("Missing or incomplete Accept header returns 400 with unified error envelope", func(t *testing.T) {
+		for _, tc := range []struct {
+			name       string
+			accept     string
+			wantStatus int
+		}{
+			{"missing header", "", http.StatusBadRequest},
+			{"json only", "application/json", http.StatusBadRequest},
+			{"event-stream only", "text/event-stream", http.StatusBadRequest},
+			{"json q=0", "application/json;q=0, text/event-stream", http.StatusBadRequest},
+			{"wildcard with json q=0", "*/*, application/json;q=0", http.StatusBadRequest},
+			{"wildcard with application/* q=0", "*/*, application/*;q=0", http.StatusBadRequest},
+			{"wildcard with event-stream q=0", "*/*, text/event-stream;q=0", http.StatusBadRequest},
+			{"wildcard q=0", "*/*;q=0", http.StatusBadRequest},
+			{"wildcard", "*/*", http.StatusOK},
+			{"parameterized json and event-stream", "application/json; charset=utf-8, text/event-stream", http.StatusOK},
+			{"positive q values", "application/json;q=0.5, text/event-stream;q=0.1", http.StatusOK},
+			{"quoted comma param does not override wildcard", `*/*, text/plain;note="a,application/json;q=0,b"`, http.StatusOK},
+			{"escaped quote inside param does not override wildcard", `*/*, text/plain;note="a\",application/json;q=0,b"`, http.StatusOK},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				acceptSrv, acceptCodec, _ := newTestMCPServer(t, clk, "https://myjournal.ink", nil)
+				tok := issueTestAccessToken(t, acceptCodec, "https://myjournal.ink", connection.LocalID, "dev", now, now.Add(time.Hour))
+				req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(initPayload))
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Authorization", "Bearer "+tok)
+				if tc.accept != "" {
+					req.Header.Set("Accept", tc.accept)
+				}
+				res := httptest.NewRecorder()
+				acceptSrv.ServeHTTP(res, req)
+				assert.Equal(t, tc.wantStatus, res.Code)
+				assert.Equal(t, "application/json", res.Header().Get("Content-Type"))
+				if tc.wantStatus == http.StatusBadRequest {
+					assert.Equal(t, "no-store", res.Header().Get("Cache-Control"))
+					assert.JSONEq(t, `{"error":"invalid_request","error_description":"Accept must include application/json and text/event-stream."}`, res.Body.String())
+				}
+			})
 		}
 	})
 
@@ -197,6 +270,7 @@ func TestServerSecurityAndProtocolGuards(t *testing.T) {
 				srv.ServeHTTP(res, req)
 				assert.Equal(t, http.StatusUnauthorized, res.Code)
 				assert.Equal(t, `Bearer resource_metadata="https://myjournal.ink/.well-known/oauth-protected-resource"`, res.Header().Get("WWW-Authenticate"))
+				assert.JSONEq(t, `{"error":"unauthorized","error_description":"Authentication required."}`, res.Body.String())
 			})
 		}
 	})
@@ -206,9 +280,10 @@ func TestServerSecurityAndProtocolGuards(t *testing.T) {
 			name   string
 			err    error
 			status int
+			body   string
 		}{
-			{"auth required", journal.ErrAuthRequired, http.StatusUnauthorized},
-			{"unavailable", journal.ErrUnavailable, http.StatusServiceUnavailable},
+			{"auth required", journal.ErrAuthRequired, http.StatusUnauthorized, `{"error":"unauthorized","error_description":"Authentication required."}`},
+			{"unavailable", journal.ErrUnavailable, http.StatusServiceUnavailable, `{"error":"temporarily_unavailable","error_description":"Journal storage is temporarily unavailable."}`},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				customSrv, customCodec, _ := newTestMCPServer(t, clk, "https://myjournal.ink", func(context.Context, connection.Session) (JournalService, error) {
@@ -222,6 +297,7 @@ func TestServerSecurityAndProtocolGuards(t *testing.T) {
 				res := httptest.NewRecorder()
 				customSrv.ServeHTTP(res, req)
 				assert.Equal(t, tc.status, res.Code)
+				assert.JSONEq(t, tc.body, res.Body.String())
 			})
 		}
 	})
@@ -235,6 +311,7 @@ func TestServerSecurityAndProtocolGuards(t *testing.T) {
 		res := httptest.NewRecorder()
 		srv.ServeHTTP(res, req)
 		assert.Equal(t, http.StatusRequestEntityTooLarge, res.Code)
+		assert.JSONEq(t, `{"error":"request_too_large","error_description":"Request body exceeds maximum size."}`, res.Body.String())
 
 		for _, payload := range []string{
 			`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"save_entry","arguments":{"date":"2026-12-02","text":"\ud800"}}}`,
@@ -249,6 +326,7 @@ func TestServerSecurityAndProtocolGuards(t *testing.T) {
 			badRes := httptest.NewRecorder()
 			srv.ServeHTTP(badRes, badReq)
 			assert.Equal(t, http.StatusBadRequest, badRes.Code)
+			assert.JSONEq(t, `{"error":"invalid_request","error_description":"Request contains invalid UTF-8 or unpaired UTF-16 surrogates."}`, badRes.Body.String())
 		}
 
 		// Valid surrogate pair passes Unicode validation and returns JSON response.
@@ -287,4 +365,35 @@ func TestServerSecurityAndProtocolGuards(t *testing.T) {
 		assert.Equal(t, http.StatusTooManyRequests, res.Code)
 		assert.Equal(t, "1", res.Header().Get("Retry-After"))
 	})
+}
+
+func TestAcceptsMCPStreamableAcrossHeaderValues(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		values []string
+		want   bool
+	}{
+		{"both required types on separate lines", []string{"application/json;q=0.5", "text/event-stream"}, true},
+		{"type wildcards cover both", []string{"application/*", "text/*"}, true},
+		{"exact exclusion overrides earlier wildcard", []string{"*/*", "text/event-stream;q=0"}, false},
+		{"exact exclusion overrides later wildcard", []string{"text/event-stream;q=0", "*/*"}, false},
+		{"exact positive match overrides type exclusion", []string{"application/*;q=0, text/*", "application/json;q=0.2"}, true},
+		{"equal specificity keeps positive quality", []string{"application/json;q=0", "application/json;q=0.2, text/event-stream"}, true},
+		{"quoted comma and quality on required types", []string{`application/json;note="a,b";q="0.5", text/event-stream`}, true},
+		{"zero quality after quoted comma", []string{`*/*, application/json;note="a,b";q=0`}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, acceptsMCPStreamable(tc.values))
+		})
+	}
+}
+
+func TestAcceptsMCPStreamableIgnoresInvalidQuality(t *testing.T) {
+	for _, invalid := range []string{"nope", "NaN", "1.01", "-0.1"} {
+		t.Run(invalid, func(t *testing.T) {
+			badRange := "application/json;q=" + invalid
+			assert.False(t, acceptsMCPStreamable([]string{badRange, "text/event-stream"}))
+			assert.True(t, acceptsMCPStreamable([]string{badRange, "application/*, text/event-stream"}))
+		})
+	}
 }

@@ -38,7 +38,7 @@ func TestExchangeAndRefresh(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "access", "refresh_token": "refresh", "id_token": "signed-token", "token_type": "Bearer", "expires_in": 3600, "scope": driveScope})
 	}))
 	defer endpoint.Close()
-	p := New(Config{ClientID: "client", ClientSecret: "secret", BaseURL: testutil.LocalBaseURL})
+	p := mustNewProvider(t, Config{ClientID: "client", ClientSecret: "secret", BaseURL: testutil.LocalBaseURL})
 	p.endpoint = oauth2.Endpoint{TokenURL: endpoint.URL, AuthStyle: oauth2.AuthStyleInParams}
 	p.validate = func(_ context.Context, token, audience string) (*idtoken.Payload, error) {
 		if token != "signed-token" || audience != "client" {
@@ -86,7 +86,7 @@ func TestIdentityAndCredentialRejections(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "access", "refresh_token": refresh, "id_token": "signed", "token_type": "Bearer", "expires_in": 3600, "scope": scope})
 	}))
 	defer server.Close()
-	p := New(Config{ClientID: "client", ClientSecret: "secret"})
+	p := mustNewProvider(t, Config{ClientID: "client", ClientSecret: "secret"})
 	p.endpoint = oauth2.Endpoint{TokenURL: server.URL, AuthStyle: oauth2.AuthStyleInParams}
 	valid := func() *idtoken.Payload {
 		return &idtoken.Payload{Issuer: "accounts.google.com", Audience: "client", Subject: "account", IssuedAt: time.Now().Unix(), Expires: time.Now().Add(time.Hour).Unix(), Claims: map[string]any{"nonce": "nonce", "email": "user@example.com", "email_verified": true}}
@@ -148,7 +148,7 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 func TestRevocationAndRefreshFailure(t *testing.T) {
-	p := New(Config{ClientID: "client", ClientSecret: "secret"})
+	p := mustNewProvider(t, Config{ClientID: "client", ClientSecret: "secret"})
 	stored, _ := json.Marshal(credentials{Version: 1, Subject: "account", Refresh: "refresh"})
 	conn := provider.Connection{ProviderID: "google", AccountID: "account", Credentials: string(stored)}
 	p.cacheToken("refresh", &oauth2.Token{AccessToken: "cached", Expiry: time.Now().Add(time.Hour)})
@@ -186,7 +186,7 @@ func TestRevocationAndRefreshFailure(t *testing.T) {
 }
 
 func TestTokenReplacementAtCapacityPreservesOtherEntries(t *testing.T) {
-	p := New(Config{})
+	p := mustNewProvider(t, Config{})
 	for i := range 128 {
 		p.cacheToken(fmt.Sprint(i), &oauth2.Token{AccessToken: "test"})
 	}

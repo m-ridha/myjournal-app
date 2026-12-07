@@ -14,6 +14,7 @@ import (
 	"myjournal-app/internal/core/journal"
 	"myjournal-app/internal/driver/web/api"
 	"myjournal-app/internal/driver/web/authsession"
+	"myjournal-app/internal/driver/web/i18n"
 )
 
 func (s *Server) StartProviderLogin(w http.ResponseWriter, r *http.Request, providerName api.StartProviderLoginParamsProvider, params api.StartProviderLoginParams) {
@@ -25,20 +26,20 @@ func (s *Server) StartProviderLogin(w http.ResponseWriter, r *http.Request, prov
 	}
 	result, err := s.connections.Begin(r.Context(), provider.BeginInput{ProviderID: string(providerName), Previous: previous, ForceConsent: params.ForceConsent != nil && *params.ForceConsent == 1})
 	if err != nil {
-		status, key := http.StatusBadGateway, "errors.signInUnavailable"
+		status, code, key := http.StatusBadGateway, api.ErrorCodeSignInUnavailable, i18n.KeyErrorSignInUnavailable
 		if errors.Is(err, provider.ErrProviderUnavailable) {
-			status, key = http.StatusNotFound, "errors.providerUnavailable"
+			status, code, key = http.StatusNotFound, api.ErrorCodeProviderUnavailable, i18n.KeyErrorProviderUnavailable
 		}
 		if errors.Is(err, provider.ErrLoginFlow) {
-			status, key = http.StatusInternalServerError, "errors.session"
+			status, code, key = http.StatusInternalServerError, api.ErrorCodeSessionError, i18n.KeyErrorSession
 		}
-		api.WriteError(w, status, s.message(key))
+		api.WriteError(w, status, code, s.message(key))
 		return
 	}
 	if result.Pending != nil {
 		encoded, err := s.cfg.Codec.EncodeLoginFlow(*result.Pending)
 		if err != nil {
-			api.WriteError(w, http.StatusInternalServerError, s.message("errors.session"))
+			api.WriteError(w, http.StatusInternalServerError, api.ErrorCodeSessionError, s.message(i18n.KeyErrorSession))
 			return
 		}
 		pending := s.loginCookie(encoded, int(provider.LoginLifetime.Seconds()))
@@ -51,7 +52,7 @@ func (s *Server) StartProviderLogin(w http.ResponseWriter, r *http.Request, prov
 func (s *Server) CompleteProviderLogin(w http.ResponseWriter, r *http.Request, providerName api.CompleteProviderLoginParamsProvider, params api.CompleteProviderLoginParams) {
 	p, ok := s.registry.Lookup(string(providerName))
 	if !ok {
-		s.writeLoginFailure(w, r, http.StatusNotFound, s.message("errors.providerUnavailable"))
+		s.writeLoginFailure(w, r, http.StatusNotFound, api.ErrorCodeProviderUnavailable, s.message(i18n.KeyErrorProviderUnavailable))
 		return
 	}
 
@@ -61,7 +62,7 @@ func (s *Server) CompleteProviderLogin(w http.ResponseWriter, r *http.Request, p
 		flow, valid := s.callbackFlow(r, params)
 		if !valid {
 			logLoginRejection(provider.LoginTransaction)
-			s.writeLoginFailure(w, r, http.StatusUnauthorized, s.message("errors.signInFailed"))
+			s.writeLoginFailure(w, r, http.StatusUnauthorized, api.ErrorCodeInvalidGrant, s.message(i18n.KeyErrorSignInFailed))
 			return
 		}
 		input.Pending = &flow
@@ -78,21 +79,21 @@ func (s *Server) CompleteProviderLogin(w http.ResponseWriter, r *http.Request, p
 			logLoginRejection(rejection.Stage)
 		}
 		if errors.Is(err, journal.ErrUnavailable) {
-			s.writeLoginFailure(w, r, http.StatusBadGateway, s.message("errors.signInUnavailable"))
+			s.writeLoginFailure(w, r, http.StatusBadGateway, api.ErrorCodeSignInUnavailable, s.message(i18n.KeyErrorSignInUnavailable))
 		} else {
-			s.writeLoginFailure(w, r, http.StatusUnauthorized, s.message("errors.signInFailed"))
+			s.writeLoginFailure(w, r, http.StatusUnauthorized, api.ErrorCodeInvalidGrant, s.message(i18n.KeyErrorSignInFailed))
 		}
 		return
 	}
 
 	encoded, err := s.cfg.Codec.Encode(stored)
 	if err != nil {
-		s.writeLoginFailure(w, r, http.StatusInternalServerError, s.message("errors.session"))
+		s.writeLoginFailure(w, r, http.StatusInternalServerError, api.ErrorCodeSessionError, s.message(i18n.KeyErrorSession))
 		return
 	}
 
 	if len(encoded) > authsession.MaxEncodedBytes {
-		s.writeLoginFailure(w, r, http.StatusInternalServerError, s.message("errors.session"))
+		s.writeLoginFailure(w, r, http.StatusInternalServerError, api.ErrorCodeSessionError, s.message(i18n.KeyErrorSession))
 		return
 	}
 	http.SetCookie(w, authsession.Cookie(encoded, stored.IssuedAt, s.cfg.CookieSecure))
@@ -173,7 +174,7 @@ func logLoginRejection(stage provider.LoginStage) {
 }
 
 // Browser callbacks recover at a fixed, query-free page. API clients retain JSON errors.
-func (s *Server) writeLoginFailure(w http.ResponseWriter, r *http.Request, status int, message string) {
+func (s *Server) writeLoginFailure(w http.ResponseWriter, r *http.Request, status int, code api.ErrorCode, message string) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Vary", "Accept")
 	for _, item := range strings.Split(r.Header.Get("Accept"), ",") {
@@ -190,5 +191,5 @@ func (s *Server) writeLoginFailure(w http.ResponseWriter, r *http.Request, statu
 		http.Redirect(w, r, "/sign-in-failed", http.StatusSeeOther)
 		return
 	}
-	api.WriteError(w, status, message)
+	api.WriteError(w, status, code, message)
 }

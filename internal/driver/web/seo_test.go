@@ -260,7 +260,7 @@ func TestLocalizedLanguageReturn(t *testing.T) {
 		{"/id/help?code=private", "en", "/settings"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodPost, "/settings/language", strings.NewReader(url.Values{"language": {tc.locale}, "returnTo": {tc.path}}.Encode()))
+			req := httptest.NewRequest(http.MethodPost, "/settings/language", strings.NewReader(url.Values{"language": {tc.locale}, "return_to": {tc.path}}.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			res := httptest.NewRecorder()
 			h.ServeHTTP(res, req)

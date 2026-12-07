@@ -16,7 +16,14 @@ import (
 	"myjournal-app/internal/driver/web/api"
 	"myjournal-app/internal/driver/web/authsession"
 	"myjournal-app/internal/driver/web/handler"
+	"myjournal-app/internal/driver/web/i18n"
 	webMiddleware "myjournal-app/internal/driver/web/middleware"
+)
+
+const (
+	apiPathPrefix       = "/api/v1/"
+	webRequestTimeout   = 30 * time.Second
+	manifestContentType = "application/manifest+json"
 )
 
 func NewRouter(cfg Options, registry provider.Catalog, clk journal.Clock, serviceFactory handler.ServiceFactory, renderer *Renderer, connections handler.ConnectionService) http.Handler {
@@ -58,17 +65,17 @@ func newLocaleRouter(cfg Options, registry provider.Catalog, clk journal.Clock, 
 	r.Use(middleware.RequestID)
 	r.Use(webMiddleware.RequestLog)
 	r.Use(webMiddleware.Recoverer(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/v1/") {
-			api.WriteError(w, http.StatusInternalServerError, renderer.catalog.Text("errors.internal"))
+		if isJSONErrorPath(r.URL.Path) {
+			api.WriteError(w, http.StatusInternalServerError, api.ErrorCodeInternalError, renderer.catalog.Text(i18n.KeyErrorInternal))
 			return
 		}
-		http.Error(w, renderer.catalog.Text("errors.internal"), http.StatusInternalServerError)
+		http.Error(w, renderer.catalog.Text(i18n.KeyErrorInternal), http.StatusInternalServerError)
 	}))
-	r.Use(middleware.Timeout(30 * time.Second))
+	r.Use(middleware.Timeout(webRequestTimeout))
 	r.Use(webMiddleware.TimeZone)
 	protection := http.NewCrossOriginProtection()
 	protection.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		api.WriteError(w, http.StatusForbidden, renderer.catalog.Text("errors.crossOrigin"))
+		api.WriteError(w, http.StatusForbidden, api.ErrorCodeCrossOriginForbidden, renderer.catalog.Text(i18n.KeyErrorCrossOrigin))
 	}))
 	r.Use(protection.Handler)
 	r.Use(canonicalGoogleLogin(cfg.BaseURL))
@@ -77,13 +84,43 @@ func newLocaleRouter(cfg Options, registry provider.Catalog, clk journal.Clock, 
 		staticHandler := http.StripPrefix("/static/", http.FileServer(http.FS(staticFS)))
 		r.HandleFunc("/static/manifest.webmanifest", func(w http.ResponseWriter, r *http.Request) {
 			// Do not rely on the host OS MIME database for this extension.
-			w.Header().Set("Content-Type", "application/manifest+json")
+			w.Header().Set("Content-Type", manifestContentType)
 			staticHandler.ServeHTTP(w, r)
 		})
 		r.Handle("/static/*", staticHandler)
 	}
 
-	// API routes
+	registerAPIRoutes(r, cfg, registry, clk, serviceFactory, renderer, connections)
+	registerWebRoutes(r, cfg, registry, clk, renderer, connections)
+
+	r.MethodNotAllowed(func(w http.ResponseWriter, req *http.Request) {
+		// Match against the registered routes, using separate contexts so probing
+		// methods cannot modify the rejected request's routing parameters.
+		for _, method := range []string{http.MethodConnect, http.MethodDelete, http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodPatch, http.MethodPost, http.MethodPut, http.MethodTrace} {
+			if r.Match(chi.NewRouteContext(), method, req.URL.Path) {
+				w.Header().Add("Allow", method)
+			}
+		}
+
+		if isJSONErrorPath(req.URL.Path) {
+			api.WriteError(w, http.StatusMethodNotAllowed, api.ErrorCodeMethodNotAllowed, renderer.catalog.Text(i18n.KeyErrorMethodNotAllowed))
+			return
+		}
+		http.Error(w, renderer.catalog.Text(i18n.KeyErrorMethodNotAllowed), http.StatusMethodNotAllowed)
+	})
+	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, apiPathPrefix) {
+			api.WriteError(w, http.StatusNotFound, api.ErrorCodeNotFound, renderer.catalog.Text(i18n.KeyErrorNotFound))
+			return
+		}
+		_, err := currentSession(r, cfg.Session.Codec, registry, clk.Now())
+		renderer.renderNotFoundPage(w, err == nil)
+	})
+
+	return r
+}
+
+func registerAPIRoutes(r chi.Router, cfg Options, registry provider.Catalog, clk journal.Clock, serviceFactory handler.ServiceFactory, renderer *Renderer, connections handler.ConnectionService) {
 	sessionCfg := cfg.Session
 	mcpCodec := cfg.MCPAuthorizeCodec
 	if mcpCodec == nil {
@@ -96,15 +133,16 @@ func newLocaleRouter(cfg Options, registry provider.Catalog, clk journal.Clock, 
 	api.HandlerWithOptions(apiHandler, api.ChiServerOptions{
 		BaseRouter: r,
 		ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, _ error) {
-			api.WriteError(w, http.StatusBadRequest, renderer.catalog.Text("errors.invalidRequest"))
+			api.WriteError(w, http.StatusBadRequest, api.ErrorCodeInvalidRequest, renderer.catalog.Text(i18n.KeyErrorInvalidRequest))
 		},
 	})
 
 	registerDiscoveryRoutes(r, cfg.BaseURL)
 	registerLanguageRoute(r, cfg, renderer)
 	registerMCPAuthorizeRoutes(r, cfg, mcpCodec, registry, clk, renderer)
+}
 
-	// Web routes
+func registerWebRoutes(r chi.Router, cfg Options, registry provider.Catalog, clk journal.Clock, renderer *Renderer, connections handler.ConnectionService) {
 	r.Get("/", func(w http.ResponseWriter, r *http.Request) {
 		if current, err := currentSession(r, cfg.Session.Codec, registry, clk.Now()); err == nil {
 			renderer.renderEntryPage(w, clk.Now().In(journal.TimeZone(r.Context())), clk, current, journal.TimeZone(r.Context()))
@@ -195,31 +233,10 @@ func newLocaleRouter(cfg Options, registry provider.Catalog, clk journal.Clock, 
 			renderer.renderPublicPage(w, cfg.BaseURL, pageData{Page: page.page, SignedIn: err == nil, GoogleLogin: googleLogin, LocalLogin: localLogin})
 		})
 	}
-	r.MethodNotAllowed(func(w http.ResponseWriter, req *http.Request) {
-		// Match against the registered routes, using separate contexts so probing
-		// methods cannot modify the rejected request's routing parameters.
-		for _, method := range []string{http.MethodConnect, http.MethodDelete, http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodPatch, http.MethodPost, http.MethodPut, http.MethodTrace} {
-			if r.Match(chi.NewRouteContext(), method, req.URL.Path) {
-				w.Header().Add("Allow", method)
-			}
-		}
+}
 
-		if strings.HasPrefix(req.URL.Path, "/api/v1/") {
-			api.WriteError(w, http.StatusMethodNotAllowed, renderer.catalog.Text("errors.invalidRequest"))
-			return
-		}
-		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
-	})
-	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/v1/") {
-			api.WriteError(w, http.StatusNotFound, renderer.catalog.Text("errors.invalidRequest"))
-			return
-		}
-		_, err := currentSession(r, cfg.Session.Codec, registry, clk.Now())
-		renderer.renderNotFoundPage(w, err == nil)
-	})
-
-	return r
+func isJSONErrorPath(path string) bool {
+	return strings.HasPrefix(path, apiPathPrefix) || path == languageRoutePath
 }
 
 func (renderer *Renderer) renderNotFoundPage(w http.ResponseWriter, signedIn bool) {

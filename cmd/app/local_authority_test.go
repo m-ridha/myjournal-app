@@ -73,7 +73,7 @@ func TestLocalServerProtectsJournalWithExistingSession(t *testing.T) {
 	}
 
 	const entryPath = "/api/v1/entries/2020-01-01"
-	saved := request(http.MethodPut, "localhost:3030", entryPath, `{"text":"synthetic journal","baseVersion":""}`)
+	saved := request(http.MethodPut, "localhost:3030", entryPath, `{"text":"synthetic journal","base_version":""}`)
 	require.Equal(t, http.StatusOK, saved.Code)
 	var entry struct {
 		Text    string `json:"text"`
@@ -85,7 +85,7 @@ func TestLocalServerProtectsJournalWithExistingSession(t *testing.T) {
 		method, path, body string
 	}{
 		{http.MethodGet, entryPath, ""},
-		{http.MethodPut, entryPath, `{"text":"attacker replacement","baseVersion":"` + entry.Version + `"}`},
+		{http.MethodPut, entryPath, `{"text":"attacker replacement","base_version":"` + entry.Version + `"}`},
 		{http.MethodDelete, entryPath, ""},
 		{http.MethodPost, "/api/v1/logout", ""},
 		{http.MethodGet, "/entries/today", ""},

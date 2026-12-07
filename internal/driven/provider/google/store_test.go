@@ -196,8 +196,8 @@ func testStore(t *testing.T) (*Store, *fakeDrive) {
 		t.Fatal(err)
 	}
 	service.BasePath = server.URL + "/drive/v3/"
-	lock := make(chan struct{}, 1)
-	return &Store{service: service, lock: func(ctx context.Context) (func(), error) { return acquire(ctx, lock) }}, fake
+	var locks keyedLocks
+	return &Store{service: service, lock: func(ctx context.Context) (func(), error) { return locks.acquire(ctx, "account") }}, fake
 }
 func TestDriveStoreContract(t *testing.T) {
 	storetest.Run(t, func(t *testing.T) journal.Store { s, _ := testStore(t); return s })
@@ -305,7 +305,7 @@ func TestDriveConcurrentCreate(t *testing.T) {
 
 func TestProviderStoresShareMutationLockAndCredentials(t *testing.T) {
 	fake := &fakeDrive{files: map[string]*drive.File{}, bodies: map[string][]byte{}}
-	p := New(Config{ClientID: "client", ClientSecret: "secret"})
+	p := mustNewProvider(t, Config{ClientID: "client", ClientSecret: "secret"})
 	p.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.Header.Get("Authorization") != "Bearer synthetic-access" {
 			t.Error("missing token")
@@ -377,7 +377,7 @@ func TestDriveErrorMappingAndPreviewLimits(t *testing.T) {
 
 func TestDriveETagPreconditionIsForwarded(t *testing.T) {
 	fake := &fakeDrive{files: map[string]*drive.File{}, bodies: map[string][]byte{}}
-	p := New(Config{ClientID: "client", ClientSecret: "secret"})
+	p := mustNewProvider(t, Config{ClientID: "client", ClientSecret: "secret"})
 	race := false
 	p.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if race && r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, "/upload/") {
@@ -432,5 +432,29 @@ func TestPreviewsDiscoverFoldersOncePerYear(t *testing.T) {
 	}
 	if calls := f.lists - before; calls > 4 {
 		t.Fatalf("discovery requests=%d, want root + year + two file pages", calls)
+	}
+}
+
+func TestKeyedLocksIsolateDistinctKeysAndCleanUpIdleEntries(t *testing.T) {
+	var locks keyedLocks
+
+	unlockA, err := locks.acquire(context.Background(), "account-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Distinct accounts must never block on each other's lock.
+	unlockB, err := locks.acquire(context.Background(), "account-b")
+	if err != nil {
+		unlockA()
+		t.Fatal(err)
+	}
+	unlockB()
+	unlockA()
+
+	locks.mu.Lock()
+	remaining := len(locks.entries)
+	locks.mu.Unlock()
+	if remaining != 0 {
+		t.Fatalf("expected 0 idle lock entries after release, got %d", remaining)
 	}
 }

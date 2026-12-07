@@ -17,6 +17,8 @@ import (
 	"myjournal-app/internal/core/journal"
 )
 
+const driveListPageSize = 1000
+
 func queryValue(value string) string {
 	return "'" + strings.ReplaceAll(strings.ReplaceAll(value, "\\", "\\\\"), "'", "\\'") + "'"
 }
@@ -40,7 +42,7 @@ func (s *Store) listFresh(ctx context.Context, q string) ([]*drive.File, error) 
 	seen := map[string]bool{}
 	for {
 		page, err := retryRead(ctx, func() (*drive.FileList, error) {
-			return s.service.Files.List().Q(q).Spaces("drive").PageSize(1000).PageToken(token).Fields(googleapi.Field("nextPageToken,incompleteSearch,files(" + fileFields + ")")).Context(ctx).Do()
+			return s.service.Files.List().Q(q).Spaces("drive").PageSize(driveListPageSize).PageToken(token).Fields(googleapi.Field("nextPageToken,incompleteSearch,files(" + fileFields + ")")).Context(ctx).Do()
 		})
 		if err != nil {
 			return nil, mapError(err)

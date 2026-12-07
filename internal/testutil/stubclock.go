@@ -7,5 +7,4 @@ import "time"
 // Pass a pointer when the caller must observe later changes to Time.
 type StubClock struct{ Time time.Time }
 
-// Now returns Time.
 func (sc StubClock) Now() time.Time { return sc.Time }

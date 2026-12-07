@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	provider "myjournal-app/internal/core/connection"
 	"myjournal-app/internal/driven/clock"
 	localProvider "myjournal-app/internal/driven/provider/local"
+	"myjournal-app/internal/driver/web/api"
 	"myjournal-app/internal/testutil"
 )
 
@@ -70,7 +72,7 @@ func TestLanguageSelection(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: "mj_language", Value: "id"})
 	res = httptest.NewRecorder()
 	h.ServeHTTP(res, req)
-	if res.Code != 404 || !strings.Contains(res.Body.String(), "Permintaan tidak valid.") {
+	if res.Code != 404 || !strings.Contains(res.Body.String(), "Tidak ditemukan.") {
 		t.Fatal("API error was not localized")
 	}
 }
@@ -100,6 +102,15 @@ func TestLanguagePreferenceSafety(t *testing.T) {
 			h.ServeHTTP(res, req)
 			if res.Code != tc.status {
 				t.Fatalf("POST language %s: status=%d, want %d", tc.name, res.Code, tc.status)
+			}
+			if tc.status == 400 {
+				if res.Header().Get("Content-Type") != "application/json" {
+					t.Fatalf("POST language %s: Content-Type=%q, want application/json", tc.name, res.Header().Get("Content-Type"))
+				}
+				var errBody api.Error
+				if err := json.Unmarshal(res.Body.Bytes(), &errBody); err != nil || errBody.Error != api.ErrorCodeInvalidRequest || errBody.ErrorDescription == "" {
+					t.Fatalf("POST language %s: invalid error envelope %s", tc.name, res.Body.String())
+				}
 			}
 			if tc.status == 303 {
 				cookies := res.Result().Cookies()
@@ -157,12 +168,37 @@ func TestSignedOutSettingsAndHeader(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct{ path, want string }{{"/help", "/help"}, {"/entries/2026-10-01", "/entries/2026-10-01"}, {"https://evil.example", "/settings"}, {"//evil.example", "/settings"}, {"/api/v1/auth/local/callback", "/settings"}} {
-		req := httptest.NewRequest(http.MethodPost, "/settings/language", strings.NewReader(url.Values{"language": {"id"}, "returnTo": {tc.path}}.Encode()))
+		req := httptest.NewRequest(http.MethodPost, "/settings/language", strings.NewReader(url.Values{"language": {"id"}, "return_to": {tc.path}}.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		res := httptest.NewRecorder()
 		h.ServeHTTP(res, req)
 		if res.Code != 303 || res.Header().Get("Location") != tc.want {
-			t.Errorf("returnTo %q location=%q status=%d, want %q", tc.path, res.Header().Get("Location"), res.Code, tc.want)
+			t.Errorf("return_to %q location=%q status=%d, want %q", tc.path, res.Header().Get("Location"), res.Code, tc.want)
 		}
+	}
+}
+
+func TestLanguageRouteUsesPostedSnakeCaseReturnPath(t *testing.T) {
+	cfg := config.Config{BaseURL: testutil.LocalBaseURL, SessionKey: "0123456789abcdef0123456789abcdef"}
+	router := newTestRouter(cfg, provider.NewRegistry(localProvider.New(cfg.BaseURL, "")), clock.System{}, nil)
+	for _, tc := range []struct {
+		name string
+		body string
+		want string
+	}{
+		{"localized public page", "language=id&return_to=%2Fen%2Fprivacy", "/id/privacy"},
+		{"legacy form field ignored", "language=id&returnTo=%2Fentries", "/settings"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/settings/language", strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			res := httptest.NewRecorder()
+
+			router.ServeHTTP(res, req)
+
+			if got := res.Header().Get("Location"); res.Code != http.StatusSeeOther || got != tc.want {
+				t.Fatalf("status = %d, Location = %q; want 303, %q", res.Code, got, tc.want)
+			}
+		})
 	}
 }

@@ -13,11 +13,15 @@ import (
 )
 
 const (
-	shardCount    = 16
-	queueLimitMiB = 16
+	shardCount         = 16
+	queueLimitMiB      = 16
+	bytesPerMiB        = 1024 * 1024
+	cleanWindow        = time.Second
+	maxEntriesInWindow = 2048
+	maxEntrySizeBytes  = 512
 	// Reserve space for BigCache's entry header and queue framing.
 	entryOverhead = 64
-	maxShardBytes = queueLimitMiB * 1024 * 1024 / shardCount
+	maxShardBytes = queueLimitMiB * bytesPerMiB / shardCount
 	maxKeyBytes   = 65535 // BigCache v1 stores key length as uint16.
 )
 
@@ -39,8 +43,8 @@ func New(ttl time.Duration) (*Adapter, error) {
 		return nil, errors.New("cache TTL must be positive")
 	}
 	c, err := library.NewBigCache(library.Config{
-		Shards: shardCount, LifeWindow: ttl, CleanWindow: time.Second,
-		MaxEntriesInWindow: 2048, MaxEntrySize: 512, HardMaxCacheSize: queueLimitMiB,
+		Shards: shardCount, LifeWindow: ttl, CleanWindow: cleanWindow,
+		MaxEntriesInWindow: maxEntriesInWindow, MaxEntrySize: maxEntrySizeBytes, HardMaxCacheSize: queueLimitMiB,
 		Verbose: false,
 	})
 	if err != nil {

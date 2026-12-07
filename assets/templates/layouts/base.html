@@ -83,7 +83,7 @@
                 <option value="en"{{if eq .Locale "en"}} selected{{end}}>English</option>
                 <option value="id"{{if eq .Locale "id"}} selected{{end}}>Bahasa Indonesia</option>
               </select>
-              <input type="hidden" name="returnTo" value="/settings" data-language-return>
+              <input type="hidden" name="return_to" value="/settings" data-language-return>
               <div data-language-custom hidden>
                 <button class="mj-header-icon" type="button" data-language-trigger aria-haspopup="listbox" aria-expanded="false" aria-controls="header-language-options" aria-label="{{t "nav.changeLanguage"}}" title="{{t "nav.changeLanguage"}}">
                   <span class="mj-language-globe" aria-hidden="true"></span>

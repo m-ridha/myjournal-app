@@ -95,7 +95,9 @@ type LoginError struct {
 	Err   error
 }
 
+// Error returns a fixed, non-sensitive sign-in failure message.
 func (e *LoginError) Error() string { return "sign-in rejected" }
+
 func (e *LoginError) Unwrap() error { return e.Err }
 
 // Lookup supplies only lifecycle capabilities to application consumers.

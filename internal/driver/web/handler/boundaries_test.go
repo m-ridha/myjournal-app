@@ -78,3 +78,34 @@ func TestDeliveryUsesInjectedCodecAndConnectionPorts(t *testing.T) {
 		})
 	}
 }
+
+func TestSettingsResponseWireFields(t *testing.T) {
+	now := time.Date(2026, 10, 13, 0, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name      string
+		folderURL string
+		want      string
+	}{
+		{"with folder", "https://drive.example/folder", `{"account_name":"Journal user","provider":"Synthetic","folder_url":"https://drive.example/folder"}`},
+		{"without folder", "", `{"account_name":"Journal user","provider":"Synthetic"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			codec, catalog, current := boundarySession(t, now)
+			expectBoundarySession(codec, catalog, current)
+			connections := newMockConnectionService(t)
+			connections.EXPECT().Settings(mock.Anything, current).Return(provider.Settings{
+				AccountName: "Journal user", ProviderName: "Synthetic", FolderURL: tc.folderURL,
+			}, nil).Once()
+			server := New(Options{Codec: codec}, catalog, nil, testCatalog(t), testClock(func() time.Time { return now }), connections)
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/settings", nil)
+			req.AddCookie(&http.Cookie{Name: authsession.CookieName, Value: "synthetic"})
+			res := httptest.NewRecorder()
+
+			server.GetSettings(res, req)
+
+			assert.Equal(t, http.StatusOK, res.Code)
+			assert.Equal(t, "application/json", res.Header().Get("Content-Type"))
+			assert.JSONEq(t, tc.want, res.Body.String())
+		})
+	}
+}

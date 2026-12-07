@@ -27,6 +27,7 @@ func NewService(store Store, clock Clock) *Service {
 	return &Service{store: store, clock: clock}
 }
 
+// Today returns the current calendar date in tz, defaulting to UTC when tz is nil.
 func (s *Service) Today(tz *time.Location) Date {
 	if tz == nil {
 		tz = time.UTC

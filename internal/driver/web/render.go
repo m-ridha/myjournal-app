@@ -115,7 +115,7 @@ func (renderer *Renderer) renderPageStatus(w http.ResponseWriter, status int, da
 	if data.AppScripts {
 		localeJSON, err := renderer.catalog.JSON()
 		if err != nil {
-			http.Error(w, renderer.catalog.Text("errors.internal"), http.StatusInternalServerError)
+			http.Error(w, renderer.catalog.Text(i18n.KeyErrorInternal), http.StatusInternalServerError)
 			return
 		}
 		data.Messages = localeJSON
@@ -142,7 +142,7 @@ func (renderer *Renderer) renderPageStatus(w http.ResponseWriter, status int, da
 	w.Header().Set("Content-Language", data.Locale)
 	var body bytes.Buffer
 	if err := renderer.templates.ExecuteTemplate(&body, "base", data); err != nil {
-		http.Error(w, renderer.catalog.Text("errors.internal"), http.StatusInternalServerError)
+		http.Error(w, renderer.catalog.Text(i18n.KeyErrorInternal), http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

@@ -177,7 +177,7 @@
       if (signedOut) return false;
       const result = storage((store) => {
         if (isDirty()) {
-          store.setItem(draftKey, JSON.stringify({ text: textarea.value, baseVersion, versionKnown: loaded || draft?.versionKnown === true }));
+          store.setItem(draftKey, JSON.stringify({ text: textarea.value, base_version: baseVersion, version_known: loaded || draft?.version_known === true }));
         } else {
           store.removeItem(draftKey);
         }
@@ -210,13 +210,13 @@
     let draft = null;
     try {
       const parsed = rawDraft === null ? null : JSON.parse(rawDraft);
-      if (parsed && typeof parsed.text === 'string' && typeof parsed.baseVersion === 'string') draft = parsed;
+      if (parsed && typeof parsed.text === 'string' && typeof parsed.base_version === 'string') draft = parsed;
     } catch (error) {
       // Preserve malformed backups; never remove them during a failed recovery.
     }
     if (draft) {
       textarea.value = draft.text;
-      baseVersion = draft.baseVersion;
+      baseVersion = draft.base_version;
       unverifiedDraft = true;
     }
     // Only account-scoped v2 backups can be recovered. Date-only backups
@@ -227,10 +227,10 @@
       const previous = localStorage.getItem(legacyKey);
       if (previous !== null) {
         const parsed = JSON.parse(previous);
-        if (typeof parsed.text === 'string' && typeof parsed.baseVersion === 'string') {
+        if (typeof parsed.text === 'string' && typeof parsed.base_version === 'string') {
           legacyDraft = parsed.text;
-          legacyVersion = parsed.baseVersion;
-          legacyVersionKnown = parsed.versionKnown === true;
+          legacyVersion = parsed.base_version;
+          legacyVersionKnown = parsed.version_known === true;
         }
       }
     } catch (error) { /* Leave old backups intact if unavailable or malformed. */ }
@@ -257,9 +257,9 @@
         // Never overwrite input typed while loading. A recovered backup keeps
         // its original base version so changed server content yields a conflict.
         if (!edited && !draft) textarea.value = entry.text;
-        if (!draft || draft.versionKnown !== true || textarea.value === entry.text) baseVersion = entry.version;
+        if (!draft || draft.version_known !== true || textarea.value === entry.text) baseVersion = entry.version;
         loaded = true;
-        conflicted = !!draft && draft.versionKnown === true && baseVersion !== entry.version && textarea.value !== entry.text;
+        conflicted = !!draft && draft.version_known === true && baseVersion !== entry.version && textarea.value !== entry.text;
         unverifiedDraft = false;
         persistDraft();
         setSaveState('');
@@ -278,7 +278,7 @@
       if (automatic && !canAutosave()) return;
       cancelAutosave();
       const sentText = textarea.value;
-      const payload = { text: sentText, baseVersion };
+      const payload = { text: sentText, base_version: baseVersion };
       persistDraft();
       saving = true;
       setSaveState('saving');
@@ -477,7 +477,7 @@
       autosaveReady = false;
       textarea.value = legacyDraft;
       edited = true;
-      if (legacyVersionKnown) { baseVersion = legacyVersion; draft = { versionKnown: true }; }
+      if (legacyVersionKnown) { baseVersion = legacyVersion; draft = { version_known: true }; }
       if (persistDraft()) {
         try { localStorage.removeItem(legacyKey); } catch (error) { /* Safe to retain the old copy. */ }
       }
@@ -619,7 +619,7 @@
           return response.json();
         })
         .then((data) => {
-          if (!Array.isArray(data.items) || data.items.length > listLimit || data.page !== 1 || data.pageSize !== listLimit) throw new Error('invalid list');
+          if (!Array.isArray(data.items) || data.items.length > listLimit || data.page !== 1 || data.page_size !== listLimit) throw new Error('invalid list');
           if (status) status.textContent = '';
           listRoot.innerHTML = '';
           if (!data.items || data.items.length === 0) {
@@ -751,7 +751,7 @@
         timeZone: 'UTC',
       });
 
-      if (!day.inMonth) {
+      if (!day.in_month) {
         button.classList.add('is-muted');
         button.disabled = true;
         button.setAttribute('aria-label', t('calendar.outsideMonth'));
@@ -761,13 +761,13 @@
       button.textContent = String(parsedDate.getUTCDate());
       button.setAttribute('aria-label', t('calendar.dayLabel', {
         date: label,
-        hasEntry: day.hasEntry ? t('calendar.hasEntry') : '',
-        today: day.isToday ? t('calendar.isToday') : '',
-        future: day.isFuture ? t('calendar.isFuture') : '',
+        hasEntry: day.has_entry ? t('calendar.hasEntry') : '',
+        today: day.is_today ? t('calendar.isToday') : '',
+        future: day.is_future ? t('calendar.isFuture') : '',
       }));
-      if (day.hasEntry) button.classList.add('has-entry');
-      if (day.isToday) button.classList.add('is-today');
-      if (day.isFuture) {
+      if (day.has_entry) button.classList.add('has-entry');
+      if (day.is_today) button.classList.add('is-today');
+      if (day.is_future) {
         button.classList.add('is-muted');
         button.disabled = true;
         return button;

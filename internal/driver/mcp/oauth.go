@@ -23,11 +23,6 @@ import (
 
 const maxOAuthBodyBytes = 16 << 10
 
-type oauthErrorResponse struct {
-	Error            string `json:"error"`
-	ErrorDescription string `json:"error_description,omitempty"`
-}
-
 type protectedResourceMetadata struct {
 	Resource               string   `json:"resource"`
 	AuthorizationServers   []string `json:"authorization_servers"`
@@ -127,48 +122,48 @@ func (h *OAuthHandler) AuthorizationServerMetadata(w http.ResponseWriter, _ *htt
 func (h *OAuthHandler) RegisterClient(w http.ResponseWriter, r *http.Request) {
 	setNoStoreHeaders(w)
 
-	payload, ok := readBoundedBody(w, r, maxOAuthBodyBytes, "invalid_client_metadata")
+	payload, ok := readBoundedBody(w, r, maxOAuthBodyBytes, errCodeInvalidClientMetadata)
 	if !ok {
 		return
 	}
 	if !utf8.Valid(payload) || CheckUnpairedJSONSurrogates(payload) != nil {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_client_metadata", "request body must be valid UTF-8 JSON")
+		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidClientMetadata, errDescInvalidUTF8JSON)
 		return
 	}
 
 	var req clientRegistrationRequest
 	if err := decodeSingleJSON(payload, &req); err != nil {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_client_metadata", "invalid client registration JSON")
+		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidClientMetadata, errDescInvalidClientJSON)
 		return
 	}
 
 	if req.TokenEndpointAuthMethod != nil && *req.TokenEndpointAuthMethod != "none" {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_client_metadata", "token_endpoint_auth_method must be none")
+		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidClientMetadata, errDescTokenAuthMethodNone)
 		return
 	}
 
 	grantTypes, ok := validateRegistrationGrants(req.GrantTypes)
 	if !ok {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_client_metadata", "unsupported grant_types")
+		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidClientMetadata, errDescUnsupportedGrantTypes)
 		return
 	}
 
 	responseTypes, ok := validateRegistrationResponseTypes(req.ResponseTypes)
 	if !ok {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_client_metadata", "unsupported response_types")
+		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidClientMetadata, errDescUnsupportedRespTypes)
 		return
 	}
 
 	if !utf8.ValidString(req.ClientName) {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_client_metadata", "invalid client_name")
+		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidClientMetadata, errDescInvalidClientName)
 		return
 	}
 	if err := connection.ValidateClientRegistration(req.ClientName, req.RedirectURIs); err != nil {
-		code := "invalid_client_metadata"
+		code, desc := errCodeInvalidClientMetadata, errDescInvalidClientMetadata
 		if errors.Is(err, connection.ErrInvalidMCPRedirectURI) {
-			code = "invalid_redirect_uri"
+			code, desc = errCodeInvalidRedirectURI, errDescInvalidRedirectURI
 		}
-		writeOAuthError(w, http.StatusBadRequest, code, err.Error())
+		writeOAuthError(w, http.StatusBadRequest, code, desc)
 		return
 	}
 
@@ -180,11 +175,11 @@ func (h *OAuthHandler) RegisterClient(w http.ResponseWriter, r *http.Request) {
 		IssuedAt:     now,
 	})
 	if err != nil {
-		writeOAuthError(w, http.StatusInternalServerError, "server_error", "unable to register client")
+		writeOAuthError(w, http.StatusInternalServerError, errCodeServerError, errDescUnableToRegisterClient)
 		return
 	}
 	if len(clientID) > connection.MaxMCPClientIDBytes {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_client_metadata", "client registration exceeds maximum size")
+		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidClientMetadata, errDescClientRegistrationTooBig)
 		return
 	}
 
@@ -205,35 +200,35 @@ func (h *OAuthHandler) ExchangeToken(w http.ResponseWriter, r *http.Request) {
 
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/x-www-form-urlencoded" {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_request", "Content-Type must be application/x-www-form-urlencoded")
+		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidRequest, errDescInvalidFormContentType)
 		return
 	}
 
-	body, ok := readBoundedBody(w, r, maxOAuthBodyBytes, "invalid_request")
+	body, ok := readBoundedBody(w, r, maxOAuthBodyBytes, errCodeInvalidRequest)
 	if !ok {
 		return
 	}
 
 	form, err := url.ParseQuery(string(body))
 	if err != nil {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_request", "malformed form body")
+		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidRequest, errDescMalformedFormBody)
 		return
 	}
 
 	if hasDuplicateTokenParams(form) {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_request", "duplicate token parameters")
+		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidRequest, errDescDuplicateTokenParams)
 		return
 	}
 
 	switch form.Get("grant_type") {
 	case "":
-		writeOAuthError(w, http.StatusBadRequest, "invalid_request", "grant_type is required")
+		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidRequest, errDescMissingGrantType)
 	case "authorization_code":
 		h.exchangeAuthorizationCode(w, form)
 	case "refresh_token":
 		h.exchangeRefreshToken(w, r.Context(), form)
 	default:
-		writeOAuthError(w, http.StatusBadRequest, "unsupported_grant_type", "grant_type is not supported")
+		writeOAuthError(w, http.StatusBadRequest, errCodeUnsupportedGrantType, errDescUnsupportedGrantType)
 	}
 }
 
@@ -244,46 +239,46 @@ func (h *OAuthHandler) exchangeAuthorizationCode(w http.ResponseWriter, form url
 	codeVerifier := form.Get("code_verifier")
 
 	if rawCode == "" || redirectURI == "" || clientID == "" || codeVerifier == "" {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_request", "code, redirect_uri, client_id, and code_verifier are required")
+		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidRequest, errDescMissingAuthCodeParams)
 		return
 	}
 
 	if form.Has("resource") && form.Get("resource") != h.resourceURL {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_target", "resource does not match server")
+		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidTarget, errDescResourceMismatch)
 		return
 	}
 
 	now := h.now()
 	authCode, err := h.codec.DecodeMCPAuthCode(rawCode)
 	if err != nil || !authCode.ValidAt(now) {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "invalid or expired authorization code")
+		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidGrant, errDescInvalidAuthCode)
 		return
 	}
 
 	if subtle.ConstantTimeCompare([]byte(clientID), []byte(authCode.ClientID)) != 1 ||
 		redirectURI != authCode.RedirectURI ||
 		authCode.Resource != h.resourceURL {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "authorization code binding mismatch")
+		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidGrant, errDescAuthCodeBindingMismatch)
 		return
 	}
 
 	if !connection.VerifyPKCES256(codeVerifier, authCode.CodeChallenge) {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "PKCE verification failed")
+		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidGrant, errDescPKCEVerificationFailed)
 		return
 	}
 
 	if err := h.replay.Consume(authCode.ID, authCode.ExpiresAt, now); err != nil {
 		if errors.Is(err, ErrReplayCapacity) {
-			writeOAuthError(w, http.StatusServiceUnavailable, "temporarily_unavailable", "authorization code store at capacity")
+			writeOAuthError(w, http.StatusServiceUnavailable, errCodeTemporarilyUnavailable, errDescAuthCodeStoreFull)
 			return
 		}
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "authorization code already used")
+		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidGrant, errDescAuthCodeAlreadyUsed)
 		return
 	}
 
 	familyID, err := randomTokenFamilyID()
 	if err != nil {
-		writeOAuthError(w, http.StatusInternalServerError, "server_error", "unable to issue refresh family")
+		writeOAuthError(w, http.StatusInternalServerError, errCodeServerError, errDescUnableToIssueFamily)
 		return
 	}
 
@@ -293,59 +288,59 @@ func (h *OAuthHandler) exchangeAuthorizationCode(w http.ResponseWriter, form url
 func (h *OAuthHandler) exchangeRefreshToken(w http.ResponseWriter, ctx context.Context, form url.Values) {
 	rawRefresh := form.Get("refresh_token")
 	if rawRefresh == "" {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_request", "refresh_token is required")
+		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidRequest, errDescMissingRefreshToken)
 		return
 	}
 
 	if form.Has("resource") && form.Get("resource") != h.resourceURL {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_target", "resource does not match server")
+		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidTarget, errDescResourceMismatch)
 		return
 	}
 
 	now := h.now()
 	refresh, err := h.codec.DecodeMCPRefreshToken(rawRefresh)
 	if err != nil || !refresh.ValidAt(now) || refresh.Resource != h.resourceURL {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "invalid or expired refresh token")
+		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidGrant, errDescInvalidRefreshToken)
 		return
 	}
 
 	if form.Has("client_id") {
 		clientID := form.Get("client_id")
 		if clientID == "" || subtle.ConstantTimeCompare([]byte(clientID), []byte(refresh.ClientID)) != 1 {
-			writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "client_id mismatch")
+			writeOAuthError(w, http.StatusBadRequest, errCodeInvalidGrant, errDescClientIDMismatch)
 			return
 		}
 	}
 
 	if h.validator == nil {
-		writeOAuthError(w, http.StatusInternalServerError, "server_error", "provider validator unavailable")
+		writeOAuthError(w, http.StatusInternalServerError, errCodeServerError, errDescValidatorUnavailable)
 		return
 	}
 	if h.refreshTracker == nil {
-		writeOAuthError(w, http.StatusInternalServerError, "server_error", "refresh token tracker unavailable")
+		writeOAuthError(w, http.StatusInternalServerError, errCodeServerError, errDescRefreshTrackerUnavailable)
 		return
 	}
 
 	if err := h.refreshTracker.CheckReplay(refresh.FamilyID, refresh.Generation, now); err != nil {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "refresh token already used or revoked")
+		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidGrant, errDescRefreshTokenReused)
 		return
 	}
 
 	if err := h.validator.ValidateRefreshGrant(ctx, refresh.Session); err != nil {
 		if errors.Is(err, journal.ErrUnavailable) || errors.Is(err, context.DeadlineExceeded) {
-			writeOAuthError(w, http.StatusServiceUnavailable, "temporarily_unavailable", "provider temporarily unavailable")
+			writeOAuthError(w, http.StatusServiceUnavailable, errCodeTemporarilyUnavailable, errDescProviderUnavailable)
 			return
 		}
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "provider authorization revoked")
+		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidGrant, errDescProviderRevoked)
 		return
 	}
 
 	if err := h.refreshTracker.Use(refresh.FamilyID, refresh.Generation, connection.BoundRefreshExpiry(refresh.Session.IssuedAt), now); err != nil {
 		if errors.Is(err, ErrReplayCapacity) {
-			writeOAuthError(w, http.StatusServiceUnavailable, "temporarily_unavailable", "refresh token tracker at capacity")
+			writeOAuthError(w, http.StatusServiceUnavailable, errCodeTemporarilyUnavailable, errDescRefreshTrackerFull)
 			return
 		}
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "refresh token already used or revoked")
+		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidGrant, errDescRefreshTokenReused)
 		return
 	}
 
@@ -355,7 +350,7 @@ func (h *OAuthHandler) exchangeRefreshToken(w http.ResponseWriter, ctx context.C
 func (h *OAuthHandler) issueTokenPair(w http.ResponseWriter, session connection.Session, clientID, resource, familyID string, generation int, now time.Time) {
 	accessExpiry := connection.BoundAccessExpiry(session.IssuedAt, now)
 	if !accessExpiry.After(now) {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "session has expired")
+		writeOAuthError(w, http.StatusBadRequest, errCodeInvalidGrant, errDescSessionExpired)
 		return
 	}
 
@@ -366,7 +361,7 @@ func (h *OAuthHandler) issueTokenPair(w http.ResponseWriter, session connection.
 		ExpiresAt: accessExpiry,
 	})
 	if err != nil {
-		writeOAuthError(w, http.StatusInternalServerError, "server_error", "unable to issue access token")
+		writeOAuthError(w, http.StatusInternalServerError, errCodeServerError, errDescUnableToIssueAccessToken)
 		return
 	}
 
@@ -378,7 +373,7 @@ func (h *OAuthHandler) issueTokenPair(w http.ResponseWriter, session connection.
 		Generation: generation,
 	})
 	if err != nil {
-		writeOAuthError(w, http.StatusInternalServerError, "server_error", "unable to issue refresh token")
+		writeOAuthError(w, http.StatusInternalServerError, errCodeServerError, errDescUnableToIssueRefreshToken)
 		return
 	}
 
@@ -440,9 +435,9 @@ func readBoundedBody(w http.ResponseWriter, r *http.Request, limit int64, oauthE
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeOAuthError(w, http.StatusRequestEntityTooLarge, oauthErr, "request body too large")
+			writeOAuthError(w, http.StatusRequestEntityTooLarge, oauthErr, errDescRequestTooLarge)
 		} else {
-			writeOAuthError(w, http.StatusBadRequest, oauthErr, "unable to read request body")
+			writeOAuthError(w, http.StatusBadRequest, oauthErr, errDescUnableToReadBody)
 		}
 		return nil, false
 	}
@@ -480,11 +475,4 @@ func writeOAuthJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(payload)
-}
-
-func writeOAuthError(w http.ResponseWriter, status int, code, description string) {
-	writeOAuthJSON(w, status, oauthErrorResponse{
-		Error:            code,
-		ErrorDescription: description,
-	})
 }

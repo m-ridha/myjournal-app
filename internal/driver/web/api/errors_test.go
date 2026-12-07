@@ -10,33 +10,38 @@ import (
 
 func TestWriteError(t *testing.T) {
 	tests := []struct {
-		name    string
-		status  int
-		message string
-		body    string
+		name        string
+		status      int
+		code        ErrorCode
+		description string
+		body        string
 	}{
 		{
-			name:    "bad request",
-			status:  http.StatusBadRequest,
-			message: "Invalid date.",
-			body:    `{"message":"Invalid date."}`,
+			name:        "bad request",
+			status:      http.StatusBadRequest,
+			code:        ErrorCodeInvalidDate,
+			description: "Invalid date.",
+			body:        `{"error":"invalid_date","error_description":"Invalid date."}`,
 		},
 		{
-			name:    "unauthorized",
-			status:  http.StatusUnauthorized,
-			message: "Please sign in again.",
-			body:    `{"message":"Please sign in again."}`,
+			name:        "unauthorized",
+			status:      http.StatusUnauthorized,
+			code:        ErrorCodeUnauthorized,
+			description: "Please sign in again.",
+			body:        `{"error":"unauthorized","error_description":"Please sign in again."}`,
 		},
 		{
-			name:    "escaped characters and Unicode",
-			status:  http.StatusInternalServerError,
-			message: "Could not save \"中文\".\nPlease retry.",
-			body:    `{"message":"Could not save \"中文\".\nPlease retry."}`,
+			name:        "escaped characters and Unicode",
+			status:      http.StatusInternalServerError,
+			code:        ErrorCodeInternalError,
+			description: "Could not save \"中文\".\nPlease retry.",
+			body:        `{"error":"internal_error","error_description":"Could not save \"中文\".\nPlease retry."}`,
 		},
 		{
-			name:   "empty message",
+			name:   "empty description",
 			status: http.StatusServiceUnavailable,
-			body:   `{"message":""}`,
+			code:   ErrorCodeTemporarilyUnavailable,
+			body:   `{"error":"temporarily_unavailable","error_description":""}`,
 		},
 	}
 
@@ -45,7 +50,7 @@ func TestWriteError(t *testing.T) {
 			recorder := httptest.NewRecorder()
 			recorder.Header().Set("Content-Type", "text/plain")
 
-			WriteError(recorder, tt.status, tt.message)
+			WriteError(recorder, tt.status, tt.code, tt.description)
 
 			response := recorder.Result()
 			t.Cleanup(func() {

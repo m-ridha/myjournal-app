@@ -118,7 +118,8 @@ func TestMCPAuthorizeUnauthenticatedSignInFlowAndProviderButtons(t *testing.T) {
 	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
 	cfg := config.Config{BaseURL: testutil.LocalBaseURL, SessionKey: "0123456789abcdef0123456789abcdef", CookieSecure: false}
 	local := localProvider.New(cfg.BaseURL, "")
-	google := googleProvider.New(googleProvider.Config{ClientID: "cid", ClientSecret: "csec", BaseURL: cfg.BaseURL})
+	google, err := googleProvider.New(googleProvider.Config{ClientID: "cid", ClientSecret: "csec", BaseURL: cfg.BaseURL})
+	require.NoError(t, err)
 	router := newTestRouter(cfg, provider.NewRegistry(local, google), testutil.StubClock{Time: now}, nil)
 
 	clientID := testMCPClientID(t, cfg.SessionKey, provider.MCPClient{
@@ -406,7 +407,8 @@ func TestMCPAuthorizeApproveAndDenyFlows(t *testing.T) {
 func TestMCPAuthorizeAccountSwitchRequiresFreshConsent(t *testing.T) {
 	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
 	cfg := config.Config{BaseURL: "https://myjournal.ink", SessionKey: "0123456789abcdef0123456789abcdef", CookieSecure: true}
-	googleProv := googleProvider.New(googleProvider.Config{ClientID: "cid", ClientSecret: "csec", BaseURL: cfg.BaseURL})
+	googleProv, err := googleProvider.New(googleProvider.Config{ClientID: "cid", ClientSecret: "csec", BaseURL: cfg.BaseURL})
+	require.NoError(t, err)
 	router := newTestRouter(cfg, provider.NewRegistry(localProvider.New(cfg.BaseURL, ""), googleProv), testutil.StubClock{Time: now}, nil)
 	codec := session.NewCodec(cfg.SessionKey)
 
@@ -502,7 +504,7 @@ func TestMCPAuthorizeLocalizationAndLanguageReturn(t *testing.T) {
 		IssuedAt:     now,
 	})
 
-	langReq := httptest.NewRequest(http.MethodPost, "/settings/language", strings.NewReader(url.Values{"language": {"id"}, "returnTo": {"/oauth/authorize"}}.Encode()))
+	langReq := httptest.NewRequest(http.MethodPost, "/settings/language", strings.NewReader(url.Values{"language": {"id"}, "return_to": {"/oauth/authorize"}}.Encode()))
 	langReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	langRes := httptest.NewRecorder()
 	router.ServeHTTP(langRes, langReq)

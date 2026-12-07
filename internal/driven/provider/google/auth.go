@@ -21,6 +21,9 @@ import (
 
 const (
 	driveScope              = "https://www.googleapis.com/auth/drive.file"
+	googleCallbackPath      = "/api/v1/auth/google/callback"
+	googleRevokeURL         = "https://oauth2.googleapis.com/revoke"
+	idTokenClockSkew        = time.Minute
 	credentialsVersion      = 1
 	maxCredentialBytes      = 2400
 	maxRefreshTokenBytes    = 1800
@@ -45,7 +48,7 @@ func decodeCredentials(c provider.Connection) (credentials, error) {
 }
 
 func (p *Provider) oauthConfig() *oauth2.Config {
-	return &oauth2.Config{ClientID: p.cfg.ClientID, ClientSecret: p.cfg.ClientSecret, RedirectURL: strings.TrimRight(p.cfg.BaseURL, "/") + "/api/v1/auth/google/callback", Scopes: p.cfg.Scopes, Endpoint: p.endpoint}
+	return &oauth2.Config{ClientID: p.cfg.ClientID, ClientSecret: p.cfg.ClientSecret, RedirectURL: strings.TrimRight(p.cfg.BaseURL, "/") + googleCallbackPath, Scopes: p.cfg.Scopes, Endpoint: p.endpoint}
 }
 
 func (p *Provider) Complete(ctx context.Context, callback provider.LoginCallback) (provider.Connection, error) {
@@ -110,14 +113,7 @@ func authError(err error) error {
 }
 
 func (p *Provider) lock(ctx context.Context, key string) (func(), error) {
-	hash := sha256.Sum256([]byte(key))
-	lock := p.locks[int(hash[0])%len(p.locks)]
-	select {
-	case lock <- struct{}{}:
-		return func() { <-lock }, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
+	return p.locks.acquire(ctx, key)
 }
 
 func (p *Provider) cacheToken(refresh string, token *oauth2.Token) {
@@ -189,6 +185,7 @@ func (s tokenSource) Token() (*oauth2.Token, error) {
 	return s.p.accessToken(s.ctx, s.stored.Refresh)
 }
 
+// Revoke revokes the stored Google OAuth refresh token and advances the local revocation cutoff.
 func (p *Provider) Revoke(ctx context.Context, c provider.Connection) error {
 	stored, err := decodeCredentials(c)
 	if err != nil {
@@ -205,7 +202,7 @@ func (p *Provider) Revoke(ctx context.Context, c provider.Connection) error {
 	if err := p.checkConnection(ctx, stored); err != nil {
 		return err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://oauth2.googleapis.com/revoke", strings.NewReader(url.Values{"token": {stored.Refresh}}.Encode()))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, googleRevokeURL, strings.NewReader(url.Values{"token": {stored.Refresh}}.Encode()))
 	if err != nil {
 		return journal.ErrUnavailable
 	}
@@ -250,7 +247,7 @@ func validIdentity(claims *idtoken.Payload, audience, expectedNonce string, now 
 	if email == "" || len(email) > maxEmailBytes || !verified {
 		return false
 	}
-	if claims.IssuedAt <= 0 || claims.Expires <= now.Unix() || claims.IssuedAt > now.Add(time.Minute).Unix() {
+	if claims.IssuedAt <= 0 || claims.Expires <= now.Unix() || claims.IssuedAt > now.Add(idTokenClockSkew).Unix() {
 		return false
 	}
 	nonce, _ := claims.Claims["nonce"].(string)

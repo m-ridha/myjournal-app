@@ -33,7 +33,7 @@ func TestSaveAndGetEntryRoundTrip(t *testing.T) {
 	h := newTestServer(config.Config{SessionKey: "test-key"}, registry, localServiceFactory(registry), testCatalog(t), clock.System{})
 	date := openapi_types.Date{Time: time.Date(2026, 9, 21, 0, 0, 0, 0, time.UTC)}
 
-	body := strings.NewReader(`{"text":"hello journal","baseVersion":""}`)
+	body := strings.NewReader(`{"text":"hello journal","base_version":""}`)
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/entries/2026-09-21", body)
 	addLocalSession(t, req)
 	res := httptest.NewRecorder()
@@ -92,7 +92,7 @@ func TestSaveInvalidJSONUsesLocaleMessage(t *testing.T) {
 	if res.Code != http.StatusBadRequest {
 		t.Fatalf("SaveEntry() status = %d, want %d", res.Code, http.StatusBadRequest)
 	}
-	assertJSONError(t, res, http.StatusBadRequest, testCatalog(t).Text("errors.invalidRequest"))
+	assertJSONError(t, res, http.StatusBadRequest, api.ErrorCodeInvalidRequest, testCatalog(t).Text(i18n.KeyErrorInvalidRequest))
 }
 
 func TestPreviewTextUsesFirstMeaningfulLine(t *testing.T) {
@@ -100,7 +100,7 @@ func TestPreviewTextUsesFirstMeaningfulLine(t *testing.T) {
 	h := newTestServer(config.Config{SessionKey: "test-key"}, registry, localServiceFactory(registry), testCatalog(t), clock.System{})
 	date := openapi_types.Date{Time: time.Date(2026, 9, 22, 0, 0, 0, 0, time.UTC)}
 
-	body := strings.NewReader(`{"text":"\n\n   My first line\nSecond line","baseVersion":""}`)
+	body := strings.NewReader(`{"text":"\n\n   My first line\nSecond line","base_version":""}`)
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/entries/2026-09-22", body)
 	addLocalSession(t, req)
 	res := httptest.NewRecorder()
@@ -182,10 +182,10 @@ func TestSaveRejectsMalformedUnicodeAndOversizedEnvelope(t *testing.T) {
 		name, body string
 		status     int
 	}{
-		{"invalid UTF-8", "{\"text\":\"\xff\",\"baseVersion\":\"\"}", 400},
-		{"unpaired high surrogate", `{"text":"\ud800","baseVersion":""}`, 400},
-		{"unpaired low surrogate", `{"text":"\udc00","baseVersion":""}`, 400},
-		{"invalid surrogate pair", `{"text":"\ud800\u0041","baseVersion":""}`, 400},
+		{"invalid UTF-8", "{\"text\":\"\xff\",\"base_version\":\"\"}", 400},
+		{"unpaired high surrogate", `{"text":"\ud800","base_version":""}`, 400},
+		{"unpaired low surrogate", `{"text":"\udc00","base_version":""}`, 400},
+		{"invalid surrogate pair", `{"text":"\ud800\u0041","base_version":""}`, 400},
 		{"multiple JSON values", `{"text":"a"} {"text":"b"}`, 400},
 		{"oversized envelope", `{"text":"` + strings.Repeat("a", MaxSaveRequestBytes) + `"}`, 413},
 	} {
@@ -218,7 +218,7 @@ func TestListEntriesUsesJournalService(t *testing.T) {
 	}{{"success", nil, 200}, {"unavailable", journal.ErrUnavailable, 503}} {
 		t.Run(tc.name, func(t *testing.T) {
 			stub := newMockJournalService(t)
-			stub.EXPECT().ListEntries(mock.Anything, 2, 3).Return(journal.ListPage{Page: 2, PageSize: 3, Items: []journal.ListItem{{Date: journal.Date{Year: 2020, Month: 1, Day: 2}, Preview: "synthetic"}}}, tc.err).Once()
+			stub.EXPECT().ListEntries(mock.Anything, 2, 3).Return(journal.ListPage{Page: 2, PageSize: 3, HasNext: true, Items: []journal.ListItem{{Date: journal.Date{Year: 2020, Month: 1, Day: 2}, Preview: "synthetic"}}}, tc.err).Once()
 			registry := provider.NewRegistry(local.New(testutil.LocalBaseURL, t.TempDir()))
 			factory := func(context.Context, provider.Session) (JournalService, error) { return stub, nil }
 			server := newTestServer(config.Config{SessionKey: "test-key"}, registry, factory, testCatalog(t), clock.System{})
@@ -229,12 +229,10 @@ func TestListEntriesUsesJournalService(t *testing.T) {
 			server.ListEntries(response, request, api.ListEntriesParams{Page: &page, Size: &size})
 			assert.Equal(t, tc.status, response.Code)
 			if tc.err == nil {
-				var result api.ListEntriesResponse
-				err := json.Unmarshal(response.Body.Bytes(), &result)
-				require.NoError(t, err)
-				if len(result.Items) != 1 || result.Items[0].Preview != "synthetic" {
-					t.Fatalf("response=%+v", result)
-				}
+				assert.JSONEq(t, `{
+					"page": 2, "page_size": 3, "has_next": true,
+					"items": [{"date": "2020-01-02", "preview": "synthetic"}]
+				}`, response.Body.String())
 			}
 		})
 	}
