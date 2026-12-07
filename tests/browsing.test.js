@@ -9,8 +9,42 @@ if (typeof URLSearchParams === 'undefined') globalThis.URLSearchParams = class {
 };
 function element() {
   const classes = new Set();
-  const listeners = {}; const node = { children: [], hidden: false, disabled: false, textContent: '', addEventListener: (name, fn) => { listeners[name] = fn; }, fire: (name) => listeners[name]?.(), setAttribute(name, value) { this[name] = value; }, classList: { add: name => classes.add(name), contains: name => classes.has(name) }, appendChild(child) { this.children.push(child); }, replaceChildren(...children) { this.children = children; } };
-  Object.defineProperty(node, 'innerHTML', { set() { this.children = []; } }); return node;
+  const listeners = {};
+  const node = {
+    children: [],
+    hidden: false,
+    disabled: false,
+    textContent: '',
+    addEventListener(name, fn) {
+      listeners[name] = fn;
+    },
+    fire(name) {
+      return listeners[name]?.();
+    },
+    setAttribute(name, value) {
+      this[name] = value;
+    },
+    classList: {
+      add(name) {
+        classes.add(name);
+      },
+      contains(name) {
+        return classes.has(name);
+      },
+    },
+    appendChild(child) {
+      this.children.push(child);
+    },
+    replaceChildren(...children) {
+      this.children = children;
+    },
+  };
+  Object.defineProperty(node, 'innerHTML', {
+    set() {
+      this.children = [];
+    },
+  });
+  return node;
 }
 const payload = (page = 1, hasNext = false, items = []) => ({ ok: true, json: async () => ({ page, page_size: 10, has_next: hasNext, items }) });
 function setup(search = '', initial = payload(), calendarMode = false, listLimit = 10) {
