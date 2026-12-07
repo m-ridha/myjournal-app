@@ -11,12 +11,16 @@ import (
 	"myjournal-app/internal/driver/web/i18n"
 )
 
-const languageCookieName = "mj_language"
-const languagePreferenceSeconds = 365 * 24 * 60 * 60
+const (
+	languageRoutePath         = "/settings/language"
+	languageCookieName        = "mj_language"
+	languagePreferenceSeconds = 365 * 24 * 60 * 60
+	maxLanguageFormBytes      = 1024
+)
 
 func registerLanguageRoute(r chi.Router, cfg Options, renderer *Renderer) {
-	r.Post("/settings/language", func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, 1024)
+	r.Post(languageRoutePath, func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, maxLanguageFormBytes)
 		if err := r.ParseForm(); err != nil {
 			api.WriteError(w, http.StatusBadRequest, api.ErrorCodeInvalidRequest, renderer.catalog.Text(i18n.KeyErrorInvalidRequest))
 			return

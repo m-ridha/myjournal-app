@@ -327,7 +327,8 @@ func TestEntryPagesUseRequestTimeZone(t *testing.T) {
 
 func TestLandingOffersOnlyRegisteredProviders(t *testing.T) {
 	local := localProvider.New(testutil.LocalBaseURL, "")
-	google := googleProvider.New(googleProvider.Config{ClientID: "test-client", ClientSecret: "test-secret", BaseURL: testutil.LocalBaseURL})
+	google, err := googleProvider.New(googleProvider.Config{ClientID: "test-client", ClientSecret: "test-secret", BaseURL: testutil.LocalBaseURL})
+	require.NoError(t, err)
 	for _, tc := range []struct {
 		name          string
 		providers     []provider.Provider

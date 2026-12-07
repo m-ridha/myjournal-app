@@ -11,8 +11,17 @@ import (
 	"myjournal-app/internal/testutil"
 )
 
+func mustNewProvider(t *testing.T, cfg Config) *Provider {
+	t.Helper()
+	p, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
 func TestAuthorizationHandoff(t *testing.T) {
-	p := New(Config{ClientID: "client", ClientSecret: "secret", BaseURL: testutil.LocalBaseURL, Scopes: []string{"openid", "email", "profile", "https://www.googleapis.com/auth/drive.file"}})
+	p := mustNewProvider(t, Config{ClientID: "client", ClientSecret: "secret", BaseURL: testutil.LocalBaseURL, Scopes: []string{"openid", "email", "profile", "https://www.googleapis.com/auth/drive.file"}})
 	request := provider.LoginRequest{State: "browser-state", Verifier: "persisted-verifier", Nonce: "browser-nonce"}
 	raw, err := p.Begin(context.Background(), request)
 	if err != nil {

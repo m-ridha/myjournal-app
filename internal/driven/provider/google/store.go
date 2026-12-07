@@ -65,20 +65,9 @@ func (p *Provider) Store(ctx context.Context, c provider.Connection) (journal.St
 	if err != nil {
 		return nil, journal.ErrUnavailable
 	}
-	// ponytail: fixed lock stripes bound memory; unrelated accounts can briefly serialize.
-	hash := sha256.Sum256([]byte(c.AccountID))
 	return &Store{service: service, authorization: &readAuthorization{provider: p, stored: stored}, lock: func(ctx context.Context) (func(), error) {
-		return acquire(ctx, p.mutations[int(hash[0])%len(p.mutations)])
+		return p.mutations.acquire(ctx, c.AccountID)
 	}}, nil
-}
-
-func acquire(ctx context.Context, lock chan struct{}) (func(), error) {
-	select {
-	case lock <- struct{}{}:
-		return func() { <-lock }, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
 }
 
 // readAuthorization is shared only by views of a single request's Store.

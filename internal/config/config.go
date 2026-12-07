@@ -35,16 +35,26 @@ const (
 	ProxyIPXRealIP      = "header:X-Real-IP"
 )
 
+const (
+	defaultBaseURL      = "http://localhost:3030"
+	defaultPort         = 3030
+	minPort             = 1
+	maxPort             = 65535
+	defaultLogLevel     = "info"
+	defaultLocalDataDir = "./.devdata"
+	sessionKeyBytes     = 32
+)
+
 func Load() (Config, error) {
 	cfg := Config{
 		GoogleClientID:     os.Getenv("GOOGLE_CLIENT_ID"),
 		GoogleClientSecret: os.Getenv("GOOGLE_CLIENT_SECRET"),
-		BaseURL:            "http://localhost:3030",
-		Port:               3030,
-		LogLevel:           "info",
+		BaseURL:            defaultBaseURL,
+		Port:               defaultPort,
+		LogLevel:           defaultLogLevel,
 		CookieSecure:       false,
 		Providers:          provider.LocalID,
-		LocalDataDir:       "./.devdata",
+		LocalDataDir:       defaultLocalDataDir,
 		ProxyIPSource:      ProxyIPNone,
 	}
 
@@ -53,8 +63,8 @@ func Load() (Config, error) {
 	}
 	if v, ok := os.LookupEnv("PORT"); ok {
 		port, err := strconv.Atoi(v)
-		if err != nil || port < 1 || port > 65535 {
-			return Config{}, fmt.Errorf("PORT must be an integer between 1 and 65535")
+		if err != nil || port < minPort || port > maxPort {
+			return Config{}, fmt.Errorf("PORT must be an integer between %d and %d", minPort, maxPort)
 		}
 		cfg.Port = port
 	}
@@ -98,8 +108,8 @@ func (c Config) Validate() error {
 	if err != nil || (baseURL.Scheme != "http" && baseURL.Scheme != "https") || baseURL.Hostname() == "" || baseURL.User != nil || baseURL.RawQuery != "" || baseURL.Fragment != "" {
 		return fmt.Errorf("APP_BASE_URL must be an absolute http or https URL without credentials, query, or fragment")
 	}
-	if c.Port <= 0 || c.Port > 65535 {
-		return fmt.Errorf("PORT must be between 1 and 65535")
+	if c.Port < minPort || c.Port > maxPort {
+		return fmt.Errorf("PORT must be between %d and %d", minPort, maxPort)
 	}
 	switch c.LogLevel {
 	case "debug", "info", "warn", "error":
@@ -107,7 +117,7 @@ func (c Config) Validate() error {
 		return fmt.Errorf("LOG_LEVEL must be debug, info, warn, or error")
 	}
 	key, err := base64.StdEncoding.DecodeString(c.SessionKey)
-	if err != nil || len(key) != 32 {
+	if err != nil || len(key) != sessionKeyBytes {
 		return fmt.Errorf("SESSION_KEY must be base64 encoding of exactly 32 random bytes")
 	}
 	providers := c.ProviderIDs()

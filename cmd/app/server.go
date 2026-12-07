@@ -9,6 +9,8 @@ import (
 	"time"
 )
 
+const shutdownTimeout = 10 * time.Second
+
 // serve waits for active requests to drain before the caller cleans up adapters.
 func serve(ctx context.Context, server *http.Server, listener net.Listener) error {
 	result := make(chan error, 1)
@@ -20,7 +22,7 @@ func serve(ctx context.Context, server *http.Server, listener net.Listener) erro
 		}
 		return err
 	case <-ctx.Done():
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
 		if err := server.Shutdown(shutdownCtx); err != nil {
 			_ = server.Close()

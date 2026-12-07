@@ -329,7 +329,8 @@ func TestOAuthTokenReplayCapacityAndProviderRevocation(t *testing.T) {
 	replay := NewReplayStoreWithLimit(1)
 	require.NoError(t, replay.Consume("occupied", baseNow.Add(time.Minute), baseNow))
 
-	googleProv := google.New(google.Config{ClientID: "cid", ClientSecret: "csec", BaseURL: "https://myjournal.ink"})
+	googleProv, err := google.New(google.Config{ClientID: "cid", ClientSecret: "csec", BaseURL: "https://myjournal.ink"})
+	require.NoError(t, err)
 	registry := connection.NewRegistry(googleProv)
 	validator := NewProviderValidator(registry)
 	h := NewOAuthHandler("https://myjournal.ink", codec, replay, NewRefreshTracker(), validator, clk)

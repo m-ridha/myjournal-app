@@ -60,8 +60,8 @@ func BenchmarkDriveBaseline(b *testing.B) {
 			if err != nil {
 				b.Fatal(err)
 			}
-			lock := make(chan struct{}, 1)
-			store := &Store{service: api, lock: func(ctx context.Context) (func(), error) { return acquire(ctx, lock) }}
+			var locks keyedLocks
+			store := &Store{service: api, lock: func(ctx context.Context) (func(), error) { return locks.acquire(ctx, "account") }}
 			text := strings.Repeat("synthetic benchmark text 🙂\n", 64)
 			date := journal.Date{Year: 2020, Month: 1, Day: 1}
 			if scenario == "entries-after-visible-save" {

@@ -30,7 +30,12 @@ func registerMCPAuthorizeRoutes(r chi.Router, cfg Options, mcpCodec authsession.
 	base := strings.TrimRight(cfg.BaseURL, "/")
 	expectedResource := base + "/mcp"
 
-	r.Get("/oauth/authorize", func(w http.ResponseWriter, req *http.Request) {
+	r.Get("/oauth/authorize", handleMCPAuthorizeGet(cfg, mcpCodec, registry, clk, renderer, base, expectedResource))
+	r.Post("/oauth/authorize", handleMCPAuthorizePost(cfg, mcpCodec, registry, clk, renderer, base, expectedResource))
+}
+
+func handleMCPAuthorizeGet(cfg Options, mcpCodec authsession.MCPAuthorizeCodec, registry provider.Catalog, clk journal.Clock, renderer *Renderer, base, expectedResource string) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Robots-Tag", "noindex")
 
@@ -76,9 +81,11 @@ func registerMCPAuthorizeRoutes(r chi.Router, cfg Options, mcpCodec authsession.
 
 		allowRedirectFormAction(w, tx.RedirectURI)
 		renderer.renderMCPConsent(w, current, client, tx)
-	})
+	}
+}
 
-	r.Post("/oauth/authorize", func(w http.ResponseWriter, req *http.Request) {
+func handleMCPAuthorizePost(cfg Options, mcpCodec authsession.MCPAuthorizeCodec, registry provider.Catalog, clk journal.Clock, renderer *Renderer, base, expectedResource string) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Robots-Tag", "noindex")
 
@@ -168,7 +175,7 @@ func registerMCPAuthorizeRoutes(r chi.Router, cfg Options, mcpCodec authsession.
 			"code":  code,
 			"state": tx.State,
 		})
-	})
+	}
 }
 
 var errInvalidMCPAuthorize = errors.New("invalid MCP authorize request")

@@ -19,7 +19,6 @@ type Provider struct {
 
 var _ provider.Provider = (*Provider)(nil)
 
-// New constructs the development adapter from explicit startup configuration.
 func New(baseURL, dataDir string) *Provider {
 	return &Provider{baseURL: baseURL, dataDir: dataDir}
 }

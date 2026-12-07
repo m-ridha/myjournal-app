@@ -239,6 +239,7 @@ func (c *Cache) readEpoch(account string) *atomic.Uint64 {
 	return &c.readEpochs[int(hash[0])%len(c.readEpochs)]
 }
 
+// Put writes through to base storage, invalidates affected snapshots, and triggers warming.
 func (s *Store) Put(ctx context.Context, d civil.Date, text string, base journal.Version) (journal.Entry, error) {
 	epoch := s.cache.readEpoch(s.account)
 	epoch.Add(1)
@@ -254,6 +255,7 @@ func (s *Store) Put(ctx context.Context, d civil.Date, text string, base journal
 	return entry, nil
 }
 
+// Trash moves an entry to trash in base storage, invalidates snapshots, and triggers warming.
 func (s *Store) Trash(ctx context.Context, d civil.Date) error {
 	epoch := s.cache.readEpoch(s.account)
 	epoch.Add(1)

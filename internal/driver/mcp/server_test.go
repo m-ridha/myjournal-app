@@ -207,8 +207,6 @@ func TestServerSecurityAndProtocolGuards(t *testing.T) {
 	})
 
 	t.Run("Missing or incomplete Accept header returns 400 with unified error envelope", func(t *testing.T) {
-		acceptSrv, acceptCodec, _ := newTestMCPServer(t, clk, "https://myjournal.ink", nil)
-		tok := issueTestAccessToken(t, acceptCodec, "https://myjournal.ink", connection.LocalID, "dev", now, now.Add(time.Hour))
 		for _, tc := range []struct {
 			name       string
 			accept     string
@@ -225,8 +223,12 @@ func TestServerSecurityAndProtocolGuards(t *testing.T) {
 			{"wildcard", "*/*", http.StatusOK},
 			{"parameterized json and event-stream", "application/json; charset=utf-8, text/event-stream", http.StatusOK},
 			{"positive q values", "application/json;q=0.5, text/event-stream;q=0.1", http.StatusOK},
+			{"quoted comma param does not override wildcard", `*/*, text/plain;note="a,application/json;q=0,b"`, http.StatusOK},
+			{"escaped quote inside param does not override wildcard", `*/*, text/plain;note="a\",application/json;q=0,b"`, http.StatusOK},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				acceptSrv, acceptCodec, _ := newTestMCPServer(t, clk, "https://myjournal.ink", nil)
+				tok := issueTestAccessToken(t, acceptCodec, "https://myjournal.ink", connection.LocalID, "dev", now, now.Add(time.Hour))
 				req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(initPayload))
 				req.Header.Set("Content-Type", "application/json")
 				req.Header.Set("Authorization", "Bearer "+tok)

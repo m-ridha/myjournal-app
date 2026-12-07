@@ -20,8 +20,20 @@ import (
 	"myjournal-app/internal/core/journal"
 )
 
-// MaxRequestBodyBytes caps POST /mcp payloads at 1 MiB.
-const MaxRequestBodyBytes = 1 << 20
+const (
+	// MaxRequestBodyBytes caps POST /mcp payloads at 1 MiB.
+	MaxRequestBodyBytes = 1 << 20
+
+	mediaTypeJSON         = "application/json"
+	mediaTypeJSONWildcard = "application/*"
+	mediaTypeEventStream  = "text/event-stream"
+	mediaTypeTextWildcard = "text/*"
+	mediaTypeAny          = "*/*"
+
+	acceptSpecWildcard = 1
+	acceptSpecType     = 2
+	acceptSpecExact    = 3
+)
 
 // Server handles authenticated stateless Streamable HTTP MCP requests on /mcp.
 type Server struct {
@@ -101,7 +113,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || mediaType != "application/json" {
+	if err != nil || mediaType != mediaTypeJSON {
 		writeOAuthError(w, http.StatusUnsupportedMediaType, errCodeUnsupportedMediaType, errDescInvalidJSONContentType)
 		return
 	}
@@ -223,7 +235,7 @@ func acceptsMCPStreamable(values []string) bool {
 	var jsonSpec, streamSpec int
 	var jsonQ, streamQ float64
 	for _, value := range values {
-		for _, raw := range strings.Split(value, ",") {
+		for _, raw := range splitMediaRanges(value) {
 			token := strings.TrimSpace(raw)
 			if token == "" {
 				continue
@@ -242,17 +254,17 @@ func acceptsMCPStreamable(values []string) bool {
 				q = parsed
 			}
 			switch mediaType {
-			case "application/json":
-				jsonSpec, jsonQ = bestAcceptMatch(jsonSpec, jsonQ, 3, q)
-			case "application/*":
-				jsonSpec, jsonQ = bestAcceptMatch(jsonSpec, jsonQ, 2, q)
-			case "text/event-stream":
-				streamSpec, streamQ = bestAcceptMatch(streamSpec, streamQ, 3, q)
-			case "text/*":
-				streamSpec, streamQ = bestAcceptMatch(streamSpec, streamQ, 2, q)
-			case "*/*":
-				jsonSpec, jsonQ = bestAcceptMatch(jsonSpec, jsonQ, 1, q)
-				streamSpec, streamQ = bestAcceptMatch(streamSpec, streamQ, 1, q)
+			case mediaTypeJSON:
+				jsonSpec, jsonQ = bestAcceptMatch(jsonSpec, jsonQ, acceptSpecExact, q)
+			case mediaTypeJSONWildcard:
+				jsonSpec, jsonQ = bestAcceptMatch(jsonSpec, jsonQ, acceptSpecType, q)
+			case mediaTypeEventStream:
+				streamSpec, streamQ = bestAcceptMatch(streamSpec, streamQ, acceptSpecExact, q)
+			case mediaTypeTextWildcard:
+				streamSpec, streamQ = bestAcceptMatch(streamSpec, streamQ, acceptSpecType, q)
+			case mediaTypeAny:
+				jsonSpec, jsonQ = bestAcceptMatch(jsonSpec, jsonQ, acceptSpecWildcard, q)
+				streamSpec, streamQ = bestAcceptMatch(streamSpec, streamQ, acceptSpecWildcard, q)
 			}
 		}
 	}
@@ -264,4 +276,32 @@ func bestAcceptMatch(currentSpec int, currentQ float64, spec int, q float64) (in
 		return spec, q
 	}
 	return currentSpec, currentQ
+}
+
+func splitMediaRanges(value string) []string {
+	var ranges []string
+	start := 0
+	inQuotes := false
+	escaped := false
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		if escaped {
+			escaped = false
+			continue
+		}
+		if inQuotes && c == '\\' {
+			escaped = true
+			continue
+		}
+		if c == '"' {
+			inQuotes = !inQuotes
+			continue
+		}
+		if c == ',' && !inQuotes {
+			ranges = append(ranges, value[start:i])
+			start = i + 1
+		}
+	}
+	ranges = append(ranges, value[start:])
+	return ranges
 }

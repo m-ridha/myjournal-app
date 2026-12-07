@@ -46,8 +46,8 @@ func TestAppliedUploadWithFailedAcknowledgement(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			lock := make(chan struct{}, 1)
-			store := &Store{service: api, lock: func(ctx context.Context) (func(), error) { return acquire(ctx, lock) }}
+			var locks keyedLocks
+			store := &Store{service: api, lock: func(ctx context.Context) (func(), error) { return locks.acquire(ctx, "account") }}
 			date := journal.Date{Year: 2020, Month: 1, Day: 1}
 			original, err := store.Put(ctx, date, "initial synthetic content", "")
 			if err != nil {

@@ -79,13 +79,21 @@ func newClock() journal.Clock {
 	return clock.System{}
 }
 
+const (
+	journalCacheTTL       = 2 * time.Minute
+	httpReadHeaderTimeout = 5 * time.Second
+	httpReadTimeout       = 15 * time.Second
+	httpWriteTimeout      = 35 * time.Second
+	httpIdleTimeout       = 60 * time.Second
+	defaultLoopbackHost   = "127.0.0.1"
+)
+
 func newJournalCache() (*cachestore.Cache, func(), error) {
-	const ttl = 2 * time.Minute
-	storage, err := cacheAdapter.New(ttl)
+	storage, err := cacheAdapter.New(journalCacheTTL)
 	if err != nil {
 		return nil, nil, fmt.Errorf("initialize journal cache: %w", err)
 	}
-	cache, stopWarming := cachestore.NewWithWarming(storage, ttl)
+	cache, stopWarming := cachestore.NewWithWarming(storage, journalCacheTTL)
 	return cache, func() { stopWarming(); _ = storage.Close() }, nil
 }
 
@@ -174,7 +182,11 @@ func newProviderRegistry(cfg config.Config) (*provider.Registry, error) {
 			if gc.ClientID == "" || gc.ClientSecret == "" {
 				return nil, fmt.Errorf("Google OAuth client configuration is missing")
 			}
-			providers = append(providers, googleProvider.New(gc))
+			googleProv, err := googleProvider.New(gc)
+			if err != nil {
+				return nil, err
+			}
+			providers = append(providers, googleProv)
 			seen[name] = struct{}{}
 		case "":
 			return nil, fmt.Errorf("PROVIDERS contains an empty provider name")
@@ -193,7 +205,7 @@ func newHTTPServer(cfg config.Config, handler http.Handler) *http.Server {
 		handler = webMiddleware.RequestAuthority(cfg.BaseURL)(handler)
 	}
 	if cfg.GoogleTestMode || localEnabled {
-		host := "127.0.0.1"
+		host := defaultLoopbackHost
 		origin, _ := url.Parse(cfg.BaseURL)
 		if origin != nil {
 			if ip := net.ParseIP(origin.Hostname()); ip != nil && ip.IsLoopback() {
@@ -206,10 +218,10 @@ func newHTTPServer(cfg config.Config, handler http.Handler) *http.Server {
 		Addr:              addr,
 		Handler:           handler,
 		ErrorLog:          log.New(serverLogWriter{}, "", 0),
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      35 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		ReadHeaderTimeout: httpReadHeaderTimeout,
+		ReadTimeout:       httpReadTimeout,
+		WriteTimeout:      httpWriteTimeout,
+		IdleTimeout:       httpIdleTimeout,
 	}
 }
 

@@ -18,6 +18,13 @@ import (
 	"myjournal-app/internal/driver/web/i18n"
 )
 
+const (
+	defaultEntriesPage = 1
+	defaultEntriesSize = 20
+	// MaxSaveRequestBytes caps the JSON envelope, not the character count.
+	MaxSaveRequestBytes = 1 << 20
+)
+
 func (s *Server) ListEntries(w http.ResponseWriter, r *http.Request, params api.ListEntriesParams) {
 	w.Header().Set("Content-Type", "application/json")
 	service, err := s.service(r)
@@ -26,12 +33,12 @@ func (s *Server) ListEntries(w http.ResponseWriter, r *http.Request, params api.
 		return
 	}
 
-	page := 1
+	page := defaultEntriesPage
 	if params.Page != nil {
 		page = *params.Page
 	}
 
-	size := 20
+	size := defaultEntriesSize
 	if params.Size != nil {
 		size = *params.Size
 	}
@@ -185,9 +192,6 @@ func (s *Server) GetCalendar(w http.ResponseWriter, r *http.Request, params api.
 func toOpenAPIDate(d civil.Date) openapi_types.Date {
 	return openapi_types.Date{Time: time.Date(d.Year, time.Month(d.Month), d.Day, 0, 0, 0, 0, time.UTC)}
 }
-
-// MaxSaveRequestBytes caps the JSON envelope, not the character count.
-const MaxSaveRequestBytes = 1 << 20
 
 // encoding/json replaces unpaired UTF-16 escapes; reject them instead of changing text.
 // Called only after JSON syntax validation, so each escape has a complete operand.

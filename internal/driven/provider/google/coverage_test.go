@@ -18,7 +18,7 @@ import (
 
 func TestProviderIdentityConfigurationAndErrorBoundaries(t *testing.T) {
 	scopes := []string{"synthetic"}
-	p := New(Config{Scopes: scopes})
+	p := mustNewProvider(t, Config{Scopes: scopes})
 	scopes[0] = "changed"
 	if p.ID() != "google" || p.Name() != "Google" || !p.RequiresLoginFlow() || p.cfg.Scopes[0] != "synthetic" {
 		t.Fatal("provider configuration not isolated")
@@ -39,7 +39,7 @@ func TestProviderIdentityConfigurationAndErrorBoundaries(t *testing.T) {
 }
 func TestDriveLockWaitCancellation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		p := New(Config{})
+		p := mustNewProvider(t, Config{})
 		unlock, err := p.lock(context.Background(), "synthetic")
 		if err != nil {
 			t.Fatal(err)
@@ -53,16 +53,25 @@ func TestDriveLockWaitCancellation(t *testing.T) {
 			t.Fatal(err)
 		}
 		unlock()
-		gate := make(chan struct{}, 1)
-		gate <- struct{}{}
+		var locks keyedLocks
+		unlock, err = locks.acquire(context.Background(), "other")
+		if err != nil {
+			t.Fatal(err)
+		}
 		ctx, cancel = context.WithCancel(context.Background())
-		go func() { _, err := acquire(ctx, gate); done <- err }()
+		go func() { _, err := locks.acquire(ctx, "other"); done <- err }()
 		synctest.Wait()
 		cancel()
 		if err := <-done; !errors.Is(err, context.Canceled) {
 			t.Fatal(err)
 		}
-		<-gate
+		unlock()
+		locks.mu.Lock()
+		remaining := len(locks.entries)
+		locks.mu.Unlock()
+		if remaining != 0 {
+			t.Fatalf("idle lock entries remained: %d", remaining)
+		}
 	})
 }
 
@@ -123,7 +132,7 @@ func TestDriveListingAndMutationOperationalFailures(t *testing.T) {
 			}
 		})
 	}
-	if _, err := New(Config{}).FolderURL(ctx, provider.Connection{}); !errors.Is(err, journal.ErrAuthRequired) {
+	if _, err := mustNewProvider(t, Config{}).FolderURL(ctx, provider.Connection{}); !errors.Is(err, journal.ErrAuthRequired) {
 		t.Fatal(err)
 	}
 	p, _, _ := collapseProvider(t, nil)
