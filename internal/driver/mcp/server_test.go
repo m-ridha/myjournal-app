@@ -366,3 +366,34 @@ func TestServerSecurityAndProtocolGuards(t *testing.T) {
 		assert.Equal(t, "1", res.Header().Get("Retry-After"))
 	})
 }
+
+func TestAcceptsMCPStreamableAcrossHeaderValues(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		values []string
+		want   bool
+	}{
+		{"both required types on separate lines", []string{"application/json;q=0.5", "text/event-stream"}, true},
+		{"type wildcards cover both", []string{"application/*", "text/*"}, true},
+		{"exact exclusion overrides earlier wildcard", []string{"*/*", "text/event-stream;q=0"}, false},
+		{"exact exclusion overrides later wildcard", []string{"text/event-stream;q=0", "*/*"}, false},
+		{"exact positive match overrides type exclusion", []string{"application/*;q=0, text/*", "application/json;q=0.2"}, true},
+		{"equal specificity keeps positive quality", []string{"application/json;q=0", "application/json;q=0.2, text/event-stream"}, true},
+		{"quoted comma and quality on required types", []string{`application/json;note="a,b";q="0.5", text/event-stream`}, true},
+		{"zero quality after quoted comma", []string{`*/*, application/json;note="a,b";q=0`}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, acceptsMCPStreamable(tc.values))
+		})
+	}
+}
+
+func TestAcceptsMCPStreamableIgnoresInvalidQuality(t *testing.T) {
+	for _, invalid := range []string{"nope", "NaN", "1.01", "-0.1"} {
+		t.Run(invalid, func(t *testing.T) {
+			badRange := "application/json;q=" + invalid
+			assert.False(t, acceptsMCPStreamable([]string{badRange, "text/event-stream"}))
+			assert.True(t, acceptsMCPStreamable([]string{badRange, "application/*, text/event-stream"}))
+		})
+	}
+}

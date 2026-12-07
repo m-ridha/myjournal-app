@@ -84,6 +84,26 @@ async function run() {
     assert(blank.calls.length === 1 && !blank.values.has(key), 'reverted empty draft does not write or retain a backup');
   }
 
+  const oldDraft = setup({ draft: { text: 'old backup', baseVersion: 'old', versionKnown: true } });
+  await tick();
+  assert(oldDraft.text.value === 'server' && oldDraft.panel.hidden, 'camelCase drafts are not recovered');
+  assert(oldDraft.calls.length === 1, 'an obsolete draft never triggers a write');
+
+  const unknownVersion = setup({ draft: { text: 'unverified backup', base_version: '', version_known: false } });
+  await tick();
+  assert(unknownVersion.text.value === 'unverified backup' && unknownVersion.panel.hidden, 'draft with unknown version is restored without a conflict');
+  await unknownVersion.advance(5000);
+  assert(unknownVersion.calls.length === 1, 'restored draft still requires review before saving');
+  const backup = JSON.parse(unknownVersion.values.get(key));
+  assert(Object.keys(backup).length === 3 && backup.text === 'unverified backup' && backup.base_version === 'v1' && backup.version_known === true,
+    'restored backup records only the snake_case fields and the loaded version');
+  unknownVersion.queue.push(response('unverified backup', 'v2'));
+  unknownVersion.save.fire('click');
+  await tick();
+  const request = JSON.parse(unknownVersion.calls[1].options.body);
+  assert(Object.keys(request).length === 2 && request.text === 'unverified backup' && request.base_version === 'v1',
+    'save sends only text and the snake_case base version');
+
   let f = setup({ draft: { text: 'recovered', base_version: 'old', version_known: true } }); await tick();
   assert(f.text.value === 'recovered' && f.status.textContent === 'editor.conflict', 'server text must not replace draft');
   let warned = false; f.winEvents.beforeunload({ preventDefault() { warned = true; } }); assert(warned, 'restored draft must be dirty');

@@ -177,3 +177,28 @@ func TestSignedOutSettingsAndHeader(t *testing.T) {
 		}
 	}
 }
+
+func TestLanguageRouteUsesPostedSnakeCaseReturnPath(t *testing.T) {
+	cfg := config.Config{BaseURL: testutil.LocalBaseURL, SessionKey: "0123456789abcdef0123456789abcdef"}
+	router := newTestRouter(cfg, provider.NewRegistry(localProvider.New(cfg.BaseURL, "")), clock.System{}, nil)
+	for _, tc := range []struct {
+		name string
+		body string
+		want string
+	}{
+		{"localized public page", "language=id&return_to=%2Fen%2Fprivacy", "/id/privacy"},
+		{"legacy form field ignored", "language=id&returnTo=%2Fentries", "/settings"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/settings/language", strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			res := httptest.NewRecorder()
+
+			router.ServeHTTP(res, req)
+
+			if got := res.Header().Get("Location"); res.Code != http.StatusSeeOther || got != tc.want {
+				t.Fatalf("status = %d, Location = %q; want 303, %q", res.Code, got, tc.want)
+			}
+		})
+	}
+}

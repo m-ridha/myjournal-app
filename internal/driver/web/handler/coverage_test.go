@@ -2,15 +2,14 @@ package handler
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
 	openapi_types "github.com/oapi-codegen/runtime/types"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
-	"github.com/stretchr/testify/require"
 
 	provider "myjournal-app/internal/core/connection"
 	"myjournal-app/internal/core/journal"
@@ -43,7 +42,14 @@ func TestCalendarAndDeleteHTTPBoundaries(t *testing.T) {
 				if tc.operation == "delete" {
 					service.EXPECT().Delete(mock.Anything, journal.Date{Year: 2026, Month: 10, Day: 13}).Return(tc.errorWant).Once()
 				} else {
-					service.EXPECT().Month(mock.Anything, 2026, time.October).Return(journal.MonthView{Year: 2026, Month: time.October, Weeks: [][]journal.Day{{{Date: journal.Date{Year: 2026, Month: 10, Day: 13}, HasEntry: true, InMonth: true, IsToday: true}}}}, tc.errorWant).Once()
+					service.EXPECT().Month(mock.Anything, 2026, time.October).Return(journal.MonthView{
+						Year:  2026,
+						Month: time.October,
+						Weeks: [][]journal.Day{{
+							{Date: journal.Date{Year: 2026, Month: 10, Day: 13}, HasEntry: true, InMonth: true, IsToday: true},
+							{Date: journal.Date{Year: 2026, Month: 10, Day: 14}, InMonth: true, IsFuture: true},
+						}},
+					}, tc.errorWant).Once()
 				}
 			}
 			if tc.auth {
@@ -67,12 +73,13 @@ func TestCalendarAndDeleteHTTPBoundaries(t *testing.T) {
 				t.Fatalf("status=%d want=%d", res.Code, tc.status)
 			}
 			if tc.operation == "calendar" && tc.status == 200 {
-				var result api.CalendarResponse
-				err := json.Unmarshal(res.Body.Bytes(), &result)
-				require.NoError(t, err)
-				if result.Year != 2026 || len(result.Weeks) != 1 || !result.Weeks[0][0].HasEntry {
-					t.Fatal("calendar response mapping lost day metadata")
-				}
+				assert.JSONEq(t, `{
+					"year": 2026, "month": 10,
+					"weeks": [[
+						{"date": "2026-10-13", "has_entry": true, "in_month": true, "is_today": true, "is_future": false},
+						{"date": "2026-10-14", "has_entry": false, "in_month": true, "is_today": false, "is_future": true}
+					]]
+				}`, res.Body.String())
 			}
 		})
 	}

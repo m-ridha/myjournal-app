@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"golang.org/x/oauth2"
 	"google.golang.org/api/googleapi"
@@ -71,6 +72,50 @@ func TestDriveLockWaitCancellation(t *testing.T) {
 		locks.mu.Unlock()
 		if remaining != 0 {
 			t.Fatalf("idle lock entries remained: %d", remaining)
+		}
+	})
+}
+
+func TestKeyedLockHandoffKeepsAccountSerialized(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var locks keyedLocks
+		ctx := context.Background()
+		release, err := locks.acquire(ctx, "account")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		waiterAcquired := make(chan error, 1)
+		releaseWaiter := make(chan struct{})
+		defer close(releaseWaiter)
+		go func() {
+			release, err := locks.acquire(ctx, "account")
+			waiterAcquired <- err
+			if err == nil {
+				defer release()
+				<-releaseWaiter
+			}
+		}()
+		synctest.Wait()
+		select {
+		case err := <-waiterAcquired:
+			t.Fatalf("waiter returned before release: %v", err)
+		default:
+		}
+
+		release()
+		if err := <-waiterAcquired; err != nil {
+			t.Fatal(err)
+		}
+		waitCtx, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		releaseUnexpected, err := locks.acquire(waitCtx, "account")
+		if err == nil {
+			releaseUnexpected()
+			t.Fatal("a new caller acquired the account while the waiter held it")
+		}
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("acquire error = %v, want deadline exceeded", err)
 		}
 	})
 }

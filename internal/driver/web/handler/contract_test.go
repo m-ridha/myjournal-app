@@ -52,7 +52,16 @@ func TestSaveRequiredFieldsPreserveExistingEntry(t *testing.T) {
 	}
 	err := json.Unmarshal(first.Body.Bytes(), &entry)
 	require.NoError(t, err)
-	for _, body := range []string{`null`, `{}`, `{"text":"replacement"}`, `{"text":null,"base_version":"` + entry.Version + `"}`, `{"base_version":"` + entry.Version + `"}`, `{"text":"replacement","base_version":null}`, `{"text":42,"base_version":""}`} {
+	for _, body := range []string{
+		`null`,
+		`{}`,
+		`{"text":"replacement"}`,
+		fmt.Sprintf(`{"text":"replacement","baseVersion":%q}`, entry.Version),
+		fmt.Sprintf(`{"text":null,"base_version":%q}`, entry.Version),
+		fmt.Sprintf(`{"base_version":%q}`, entry.Version),
+		`{"text":"replacement","base_version":null}`,
+		`{"text":42,"base_version":""}`,
+	} {
 		t.Run(body, func(t *testing.T) {
 			assertJSONError(t, save(body), 400, api.ErrorCodeInvalidRequest, testCatalog(t).Text(i18n.KeyErrorInvalidRequest))
 		})

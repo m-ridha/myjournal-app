@@ -218,7 +218,7 @@ func TestListEntriesUsesJournalService(t *testing.T) {
 	}{{"success", nil, 200}, {"unavailable", journal.ErrUnavailable, 503}} {
 		t.Run(tc.name, func(t *testing.T) {
 			stub := newMockJournalService(t)
-			stub.EXPECT().ListEntries(mock.Anything, 2, 3).Return(journal.ListPage{Page: 2, PageSize: 3, Items: []journal.ListItem{{Date: journal.Date{Year: 2020, Month: 1, Day: 2}, Preview: "synthetic"}}}, tc.err).Once()
+			stub.EXPECT().ListEntries(mock.Anything, 2, 3).Return(journal.ListPage{Page: 2, PageSize: 3, HasNext: true, Items: []journal.ListItem{{Date: journal.Date{Year: 2020, Month: 1, Day: 2}, Preview: "synthetic"}}}, tc.err).Once()
 			registry := provider.NewRegistry(local.New(testutil.LocalBaseURL, t.TempDir()))
 			factory := func(context.Context, provider.Session) (JournalService, error) { return stub, nil }
 			server := newTestServer(config.Config{SessionKey: "test-key"}, registry, factory, testCatalog(t), clock.System{})
@@ -229,12 +229,10 @@ func TestListEntriesUsesJournalService(t *testing.T) {
 			server.ListEntries(response, request, api.ListEntriesParams{Page: &page, Size: &size})
 			assert.Equal(t, tc.status, response.Code)
 			if tc.err == nil {
-				var result api.ListEntriesResponse
-				err := json.Unmarshal(response.Body.Bytes(), &result)
-				require.NoError(t, err)
-				if len(result.Items) != 1 || result.Items[0].Preview != "synthetic" {
-					t.Fatalf("response=%+v", result)
-				}
+				assert.JSONEq(t, `{
+					"page": 2, "page_size": 3, "has_next": true,
+					"items": [{"date": "2020-01-02", "preview": "synthetic"}]
+				}`, response.Body.String())
 			}
 		})
 	}
