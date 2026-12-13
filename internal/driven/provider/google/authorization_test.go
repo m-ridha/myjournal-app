@@ -240,3 +240,19 @@ func TestGoogleReadAuthorizationCancellation(t *testing.T) {
 		require.ErrorIs(t, <-done, context.Canceled)
 	})
 }
+
+func TestGoogleValidateGrant(t *testing.T) {
+	p, _ := authorizationProvider(t, nil)
+	ctx := context.Background()
+
+	require.NoError(t, p.ValidateGrant(ctx, collapseConnection()))
+
+	bad := collapseConnection()
+	bad.Credentials = "malformed"
+	require.ErrorIs(t, p.ValidateGrant(ctx, bad), journal.ErrAuthRequired)
+
+	require.ErrorIs(t, p.ValidateGrant(ctx, authorizedConnection(t, "revoked-refresh", 0)), journal.ErrAuthRequired)
+
+	require.NoError(t, p.Revoke(ctx, collapseConnection()))
+	require.ErrorIs(t, p.ValidateGrant(ctx, collapseConnection()), journal.ErrAuthRequired)
+}

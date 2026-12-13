@@ -201,6 +201,9 @@ func TestSaveRejectsMalformedUnicodeAndOversizedEnvelope(t *testing.T) {
 		err := validateJSONUnicode([]byte(body))
 		require.NoError(t, err, "valid Unicode rejected: %v", err)
 	}
+	for _, truncated := range []string{`\`, `\u12`, `{"text":"\u`} {
+		require.NoError(t, validateJSONUnicode([]byte(truncated)))
+	}
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/entries/2026-09-21", nil)
 	addLocalSession(t, req)
 	res := httptest.NewRecorder()

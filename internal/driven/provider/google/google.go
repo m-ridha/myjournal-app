@@ -95,7 +95,11 @@ type Provider struct {
 	revokedBefore [revocationStripes]atomic.Int64
 }
 
-var _ provider.Provider = (*Provider)(nil)
+var (
+	_ provider.Provider       = (*Provider)(nil)
+	_ provider.FolderLocator  = (*Provider)(nil)
+	_ provider.GrantValidator = (*Provider)(nil)
+)
 
 // New constructs a Google OAuth and Drive provider and validates ID token
 // verification setup eagerly at startup.

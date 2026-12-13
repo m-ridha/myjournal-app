@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"time"
-	"unicode/utf8"
 
 	"cloud.google.com/go/civil"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -97,9 +96,9 @@ func newMCPServer(version string, clk journal.Clock) *mcp.Server {
 
 	registerListEntriesTool(server)
 	registerGetCalendarTool(server, now)
-	registerGetEntryTool(server, now)
-	registerSaveEntryTool(server, now)
-	registerDeleteEntryTool(server, now)
+	registerGetEntryTool(server)
+	registerSaveEntryTool(server)
+	registerDeleteEntryTool(server)
 
 	return server
 }
@@ -206,7 +205,7 @@ func registerGetCalendarTool(server *mcp.Server, now func() time.Time) {
 	})
 }
 
-func registerGetEntryTool(server *mcp.Server, now func() time.Time) {
+func registerGetEntryTool(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "get_entry",
 		Description: "Read a single journal entry by YYYY-MM-DD date.",
@@ -221,14 +220,10 @@ func registerGetEntryTool(server *mcp.Server, now func() time.Time) {
 			return nil, entryOutput{}, toolError(journal.ErrAuthRequired)
 		}
 
-		loc := journal.ParseTimeZone(in.TimeZone)
-		ctx = journal.WithTimeZone(ctx, loc)
+		ctx = journal.WithTimeZone(ctx, journal.ParseTimeZone(in.TimeZone))
 
 		date, err := parseEntryDate(in.Date)
 		if err != nil {
-			return nil, entryOutput{}, toolError(err)
-		}
-		if err := journal.ValidateEntryDate(date, civil.DateOf(now().In(loc))); err != nil {
 			return nil, entryOutput{}, toolError(err)
 		}
 
@@ -254,7 +249,7 @@ func registerGetEntryTool(server *mcp.Server, now func() time.Time) {
 	})
 }
 
-func registerSaveEntryTool(server *mcp.Server, now func() time.Time) {
+func registerSaveEntryTool(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "save_entry",
 		Description: "Create or update a journal entry for a past or current date. The text parameter replaces the entire day's entry. Provide base_version for strict optimistic concurrency, or omit it to read fresh and save.",
@@ -270,18 +265,11 @@ func registerSaveEntryTool(server *mcp.Server, now func() time.Time) {
 			return nil, entryOutput{}, toolError(journal.ErrAuthRequired)
 		}
 
-		loc := journal.ParseTimeZone(in.TimeZone)
-		ctx = journal.WithTimeZone(ctx, loc)
+		ctx = journal.WithTimeZone(ctx, journal.ParseTimeZone(in.TimeZone))
 
 		date, err := parseEntryDate(in.Date)
 		if err != nil {
 			return nil, entryOutput{}, toolError(err)
-		}
-		if err := journal.ValidateEntryDate(date, civil.DateOf(now().In(loc))); err != nil {
-			return nil, entryOutput{}, toolError(err)
-		}
-		if !utf8.ValidString(in.Text) {
-			return nil, entryOutput{}, toolError(journal.ErrInvalidText)
 		}
 
 		entry, err := saveEntryWithOptionalBase(ctx, service, date, in.Text, in.BaseVersion)
@@ -298,7 +286,7 @@ func registerSaveEntryTool(server *mcp.Server, now func() time.Time) {
 	})
 }
 
-func registerDeleteEntryTool(server *mcp.Server, now func() time.Time) {
+func registerDeleteEntryTool(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "delete_entry",
 		Description: "Move a journal entry for a past or current date to Trash.",
@@ -314,14 +302,10 @@ func registerDeleteEntryTool(server *mcp.Server, now func() time.Time) {
 			return nil, deleteEntryOutput{}, toolError(journal.ErrAuthRequired)
 		}
 
-		loc := journal.ParseTimeZone(in.TimeZone)
-		ctx = journal.WithTimeZone(ctx, loc)
+		ctx = journal.WithTimeZone(ctx, journal.ParseTimeZone(in.TimeZone))
 
 		date, err := parseEntryDate(in.Date)
 		if err != nil {
-			return nil, deleteEntryOutput{}, toolError(err)
-		}
-		if err := journal.ValidateEntryDate(date, civil.DateOf(now().In(loc))); err != nil {
 			return nil, deleteEntryOutput{}, toolError(err)
 		}
 

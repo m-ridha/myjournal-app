@@ -254,7 +254,7 @@ func TestInvalidationEpochRejectsOldFillAfterAccountChurn(t *testing.T) {
 	key := cacheKey{account: "original", kind: "years"}
 	_, epoch, _ := c.get(context.Background(), key)
 	for range 1000 {
-		c.invalidateDate(context.Background(), "another", civil.Date{Year: 2026, Month: 1, Day: 1}, true)
+		c.invalidateDate("another", civil.Date{Year: 2026, Month: 1, Day: 1}, true)
 	}
 	c.set(context.Background(), key, []int{2026}, epoch)
 	if _, _, ok := c.get(context.Background(), key); ok {

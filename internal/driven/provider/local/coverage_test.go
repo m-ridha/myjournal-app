@@ -8,6 +8,9 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	provider "myjournal-app/internal/core/connection"
 	"myjournal-app/internal/core/journal"
 )
@@ -80,11 +83,9 @@ func TestLocalTrashFailurePreservesEntry(t *testing.T) {
 }
 func TestLocalMutationWaitCancellation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		previous := mutationLock
-		mutationLock = make(chan struct{}, 1)
-		defer func() { mutationLock = previous }()
 		store := NewStore(t.TempDir())
-		mutationLock <- struct{}{}
+		unlock, err := store.lockMutation(context.Background())
+		require.NoError(t, err)
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
 		go func() {
@@ -93,10 +94,13 @@ func TestLocalMutationWaitCancellation(t *testing.T) {
 		}()
 		synctest.Wait()
 		cancel()
-		if err := <-done; !errors.Is(err, context.Canceled) {
-			t.Fatal(err)
-		}
-		<-mutationLock
+		err = <-done
+		unlock()
+		require.ErrorIs(t, err, context.Canceled)
+		rootMutationLocks.mu.Lock()
+		remaining := len(rootMutationLocks.entries)
+		rootMutationLocks.mu.Unlock()
+		assert.Equal(t, 0, remaining)
 	})
 }
 func TestAtomicWriteMissingDirectoryAndCancellation(t *testing.T) {
@@ -178,35 +182,30 @@ func TestTrashUnwritableDirectoryPreservesEntry(t *testing.T) {
 
 func TestTrashCancellationAtMutationLockHandoff(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		previous := mutationLock
-		mutationLock = make(chan struct{}, 1)
-		defer func() { mutationLock = previous }()
 		store := NewStore(t.TempDir())
 		date := journal.Date{Year: 2020, Month: 1, Day: 1}
 		for range 64 {
 			entry, err := store.Get(context.Background(), date)
 			version := entry.Version
-			if err != nil && !errors.Is(err, journal.ErrNotFound) {
-				t.Fatal(err)
+			if err != nil {
+				require.ErrorIs(t, err, journal.ErrNotFound)
 			}
-			if _, err := store.Put(context.Background(), date, "synthetic", version); err != nil {
-				t.Fatal(err)
-			}
-			mutationLock <- struct{}{}
+			_, err = store.Put(context.Background(), date, "synthetic", version)
+			require.NoError(t, err)
+			unlock, err := store.lockMutation(context.Background())
+			require.NoError(t, err)
 			ctx, cancel := context.WithCancel(context.Background())
 			done := make(chan error, 1)
 			go func() { done <- store.Trash(ctx, date) }()
 			synctest.Wait()
-			<-mutationLock
+			unlock()
 			cancel()
 			err = <-done
-			if err != nil && !errors.Is(err, context.Canceled) {
-				t.Fatal(err)
-			}
-			if errors.Is(err, context.Canceled) {
-				if got, err := store.Get(context.Background(), date); err != nil || got.Text != "synthetic" {
-					t.Fatal("canceled trash lost content")
-				}
+			if err != nil {
+				require.ErrorIs(t, err, context.Canceled)
+				got, getErr := store.Get(context.Background(), date)
+				require.NoError(t, getErr)
+				assert.Equal(t, "synthetic", got.Text)
 			}
 		}
 	})

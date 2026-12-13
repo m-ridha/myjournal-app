@@ -134,12 +134,11 @@ func (m *LimiterMap) getOrCreateLocked(key string, now time.Time) *rate.Limiter 
 
 func (m *LimiterMap) purgeExpiredLocked(now time.Time) {
 	for elem := m.order.Front(); elem != nil; {
-		next := elem.Next()
 		entry := elem.Value.(*limiterEntry)
 		if now.Sub(entry.lastSeen) < m.idleTTL {
-			elem = next
-			continue
+			break
 		}
+		next := elem.Next()
 		m.order.Remove(elem)
 		delete(m.entries, entry.key)
 		elem = next
@@ -152,13 +151,6 @@ func (m *LimiterMap) evictOldestLocked() {
 		return
 	}
 	oldest := front.Value.(*limiterEntry)
-	for elem := front.Next(); elem != nil; elem = elem.Next() {
-		candidate := elem.Value.(*limiterEntry)
-		if candidate.lastSeen.Before(oldest.lastSeen) {
-			front = elem
-			oldest = candidate
-		}
-	}
 	m.order.Remove(front)
 	delete(m.entries, oldest.key)
 }

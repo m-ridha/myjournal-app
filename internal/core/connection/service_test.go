@@ -180,3 +180,51 @@ func TestLoginFlowUsesCapabilityInsteadOfProviderID(t *testing.T) {
 		})
 	}
 }
+
+type validatedGateway struct {
+	*mockGateway
+	*mockGrantValidator
+}
+
+func TestValidateRefreshGrant(t *testing.T) {
+	now := time.Date(2026, 10, 13, 0, 0, 0, 0, time.UTC)
+	current := Session{Connection: Connection{ProviderID: GoogleID, AccountID: "synthetic"}, IssuedAt: now}
+
+	t.Run("delegates to GrantValidator", func(t *testing.T) {
+		g := &validatedGateway{newMockGateway(t), newMockGrantValidator(t)}
+		catalog := newMockCatalog(t)
+		catalog.EXPECT().Lookup(GoogleID).Return(g, true).Once()
+		g.mockGrantValidator.EXPECT().ValidateGrant(mock.Anything, current.Connection).Return(nil).Once()
+		s := NewService(catalog, fixedClock{now}, nil)
+		require.NoError(t, s.ValidateRefreshGrant(t.Context(), current))
+	})
+
+	t.Run("propagates GrantValidator error", func(t *testing.T) {
+		g := &validatedGateway{newMockGateway(t), newMockGrantValidator(t)}
+		catalog := newMockCatalog(t)
+		catalog.EXPECT().Lookup(GoogleID).Return(g, true).Once()
+		g.mockGrantValidator.EXPECT().ValidateGrant(mock.Anything, current.Connection).Return(journal.ErrAuthRequired).Once()
+		s := NewService(catalog, fixedClock{now}, nil)
+		require.ErrorIs(t, s.ValidateRefreshGrant(t.Context(), current), journal.ErrAuthRequired)
+	})
+
+	t.Run("allows gateway without GrantValidator", func(t *testing.T) {
+		g := newMockGateway(t)
+		catalog := newMockCatalog(t)
+		catalog.EXPECT().Lookup(LocalID).Return(g, true).Once()
+		s := NewService(catalog, fixedClock{now}, nil)
+		localSession := Session{Connection: Connection{ProviderID: LocalID, AccountID: "dev"}, IssuedAt: now}
+		require.NoError(t, s.ValidateRefreshGrant(t.Context(), localSession))
+	})
+
+	t.Run("rejects expired session and canceled context", func(t *testing.T) {
+		catalog := newMockCatalog(t)
+		s := NewService(catalog, fixedClock{now}, nil)
+		expired := Session{Connection: Connection{ProviderID: GoogleID, AccountID: "synthetic"}, IssuedAt: now.Add(-Lifetime)}
+		require.ErrorIs(t, s.ValidateRefreshGrant(t.Context(), expired), journal.ErrAuthRequired)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		require.ErrorIs(t, s.ValidateRefreshGrant(ctx, current), context.Canceled)
+	})
+}

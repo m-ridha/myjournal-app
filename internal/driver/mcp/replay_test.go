@@ -17,6 +17,8 @@ func TestMemoryReplayStoreSingleUseAndExpiry(t *testing.T) {
 
 	require.NoError(t, store.Consume("jti-1", now.Add(time.Minute), now))
 	require.ErrorIs(t, store.Consume("jti-1", now.Add(time.Minute), now.Add(time.Second)), ErrCodeReplayed)
+	// Expired entry for the same id is evicted on lookup without hitting capacity.
+	require.NoError(t, store.Consume("jti-1", now.Add(2*time.Minute), now.Add(time.Minute)))
 	require.ErrorIs(t, store.Consume("", now.Add(time.Minute), now), ErrCodeReplayed)
 	require.ErrorIs(t, store.Consume("jti-expired", now, now), ErrCodeReplayed)
 }
@@ -91,6 +93,11 @@ func TestMemoryRefreshTrackerRotationReplayRevocationAndCapacity(t *testing.T) {
 	require.ErrorIs(t, bounded.Use("cap-2", 1, exp, now.Add(5*time.Second)), ErrReplayCapacity)
 	// Expired family is purged so new family fits.
 	require.NoError(t, bounded.Use("cap-2", 1, exp, now.Add(10*time.Second)))
+
+	// Expired family is removed on lookup without requiring a capacity sweep.
+	require.NoError(t, tracker.Use("fam-exp", 1, now.Add(10*time.Second), now))
+	require.NoError(t, tracker.CheckReplay("fam-exp", 1, now.Add(10*time.Second)))
+	require.NoError(t, tracker.Use("fam-exp", 1, exp, now.Add(10*time.Second)))
 
 	// CheckReplay leaves unused generations unconsumed and revokes replayed generations.
 	require.NoError(t, bounded.CheckReplay("cap-2", 2, now.Add(11*time.Second)))

@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"cloud.google.com/go/civil"
@@ -18,23 +19,92 @@ import (
 	"myjournal-app/internal/core/journal"
 )
 
-// Local mutations share a bounded process-wide lock, including across Store instances.
-// This does not coordinate separate processes or external filesystem writers.
-var mutationLock = make(chan struct{}, 1)
+type rootLockEntry struct {
+	ch   chan struct{}
+	refs int
+}
 
-func lockMutation(ctx context.Context) (func(), error) {
+// rootLocks serializes mutations per canonical root directory within this process
+// and prunes idle entries so lock memory tracks active concurrency rather than lifetime roots.
+type rootLocks struct {
+	mu      sync.Mutex
+	entries map[string]*rootLockEntry
+}
+
+var rootMutationLocks rootLocks
+
+func canonicalRoot(root string) string {
+	clean := filepath.Clean(root)
+	if abs, err := filepath.Abs(root); err == nil {
+		clean = filepath.Clean(abs)
+	}
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+		return filepath.Clean(resolved)
+	}
+	curr := clean
+	var tail []string
+	for {
+		parent := filepath.Dir(curr)
+		if parent == curr {
+			break
+		}
+		tail = append(tail, filepath.Base(curr))
+		curr = parent
+		if resolved, err := filepath.EvalSymlinks(curr); err == nil {
+			parts := make([]string, 0, len(tail)+1)
+			parts = append(parts, resolved)
+			for i := len(tail) - 1; i >= 0; i-- {
+				parts = append(parts, tail[i])
+			}
+			return filepath.Clean(filepath.Join(parts...))
+		}
+	}
+	return clean
+}
+
+func (l *rootLocks) acquire(ctx context.Context, root string) (func(), error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	key := canonicalRoot(root)
+	l.mu.Lock()
+	if l.entries == nil {
+		l.entries = make(map[string]*rootLockEntry)
+	}
+	entry := l.entries[key]
+	if entry == nil {
+		entry = &rootLockEntry{ch: make(chan struct{}, 1)}
+		l.entries[key] = entry
+	}
+	entry.refs++
+	l.mu.Unlock()
+
+	releaseRef := func() {
+		l.mu.Lock()
+		entry.refs--
+		if entry.refs == 0 && l.entries[key] == entry {
+			delete(l.entries, key)
+		}
+		l.mu.Unlock()
+	}
+
 	select {
-	case mutationLock <- struct{}{}:
-		return func() { <-mutationLock }, nil
+	case entry.ch <- struct{}{}:
+		var once sync.Once
+		return func() {
+			once.Do(func() {
+				<-entry.ch
+				releaseRef()
+			})
+		}, nil
 	case <-ctx.Done():
+		releaseRef()
 		return nil, ctx.Err()
 	}
 }
 
 // Store persists entries as plain text files on disk in the local dev directory.
+// Mutation locks coordinate stores targeting the same root within this process, not separate processes.
 type Store struct {
 	root      string
 	entryInfo func(os.DirEntry) (os.FileInfo, error)
@@ -44,7 +114,14 @@ var _ journal.Store = (*Store)(nil)
 
 // NewStore constructs a filesystem store rooted in the development data directory.
 func NewStore(root string) *Store {
-	return &Store{root: root, entryInfo: os.DirEntry.Info}
+	return &Store{
+		root:      root,
+		entryInfo: os.DirEntry.Info,
+	}
+}
+
+func (s *Store) lockMutation(ctx context.Context) (func(), error) {
+	return rootMutationLocks.acquire(ctx, s.root)
 }
 
 func (s *Store) ListYears(ctx context.Context) ([]int, error) {
@@ -144,7 +221,7 @@ func (s *Store) Previews(ctx context.Context, dates []civil.Date, maxBytes int) 
 }
 
 func (s *Store) Put(ctx context.Context, d civil.Date, text string, base journal.Version) (journal.Entry, error) {
-	unlock, err := lockMutation(ctx)
+	unlock, err := s.lockMutation(ctx)
 	if err != nil {
 		return journal.Entry{}, storageError(err)
 	}
@@ -189,7 +266,7 @@ func (s *Store) Put(ctx context.Context, d civil.Date, text string, base journal
 }
 
 func (s *Store) Trash(ctx context.Context, d civil.Date) error {
-	unlock, err := lockMutation(ctx)
+	unlock, err := s.lockMutation(ctx)
 	if err != nil {
 		return storageError(err)
 	}

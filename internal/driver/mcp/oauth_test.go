@@ -175,7 +175,7 @@ func TestOAuthTokenExchangeAndRefresh(t *testing.T) {
 	codec := session.NewCodec("0123456789abcdef0123456789abcdef")
 	replay := NewReplayStore()
 	registry := connection.NewRegistry(local.New(testutil.LocalBaseURL, t.TempDir()))
-	validator := NewProviderValidator(registry)
+	validator := connection.NewService(registry, clk, nil)
 	h := NewOAuthHandler(testutil.LocalBaseURL, codec, replay, NewRefreshTracker(), validator, clk)
 
 	clientID, err := codec.EncodeMCPClient(connection.MCPClient{
@@ -332,7 +332,7 @@ func TestOAuthTokenReplayCapacityAndProviderRevocation(t *testing.T) {
 	googleProv, err := google.New(google.Config{ClientID: "cid", ClientSecret: "csec", BaseURL: "https://myjournal.ink"})
 	require.NoError(t, err)
 	registry := connection.NewRegistry(googleProv)
-	validator := NewProviderValidator(registry)
+	validator := connection.NewService(registry, clk, nil)
 	h := NewOAuthHandler("https://myjournal.ink", codec, replay, NewRefreshTracker(), validator, clk)
 
 	verifier := strings.Repeat("v", 43)
@@ -406,7 +406,7 @@ func TestOAuthRefreshTokenReplayRevokesFamily(t *testing.T) {
 	replay := NewReplayStore()
 	tracker := NewRefreshTracker()
 	registry := connection.NewRegistry(local.New(testutil.LocalBaseURL, t.TempDir()))
-	validator := NewProviderValidator(registry)
+	validator := connection.NewService(registry, clk, nil)
 	h := NewOAuthHandler(testutil.LocalBaseURL, codec, replay, tracker, validator, clk)
 
 	clientID, err := codec.EncodeMCPClient(connection.MCPClient{
@@ -499,7 +499,7 @@ func TestOAuthRefreshReplayDuringProviderOutageStillRevokesFamily(t *testing.T) 
 	replay := NewReplayStore()
 	tracker := NewRefreshTracker()
 	registry := connection.NewRegistry(local.New(testutil.LocalBaseURL, t.TempDir()))
-	validator := NewProviderValidator(registry)
+	validator := connection.NewService(registry, clk, nil)
 	h := NewOAuthHandler(testutil.LocalBaseURL, codec, replay, tracker, validator, clk)
 
 	clientID, err := codec.EncodeMCPClient(connection.MCPClient{

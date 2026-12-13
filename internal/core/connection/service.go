@@ -107,6 +107,24 @@ func (s *Service) Disconnect(ctx context.Context, current Session) error {
 	return p.Revoke(ctx, current.Connection)
 }
 
+// ValidateRefreshGrant verifies that the session's provider is active and its underlying grant is unrevoked.
+func (s *Service) ValidateRefreshGrant(ctx context.Context, current Session) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if s == nil || s.registry == nil {
+		return journal.ErrAuthRequired
+	}
+	p, err := s.active(current)
+	if err != nil {
+		return err
+	}
+	if validator, ok := p.(GrantValidator); ok {
+		return validator.ValidateGrant(ctx, current.Connection)
+	}
+	return nil
+}
+
 func (s *Service) previous(id string, current *Session) *Connection {
 	if current == nil || !current.ValidAt(s.clock.Now()) || current.ProviderID != id {
 		return nil

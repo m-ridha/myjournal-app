@@ -121,15 +121,7 @@ func newLocaleRouter(cfg Options, registry provider.Catalog, clk journal.Clock, 
 }
 
 func registerAPIRoutes(r chi.Router, cfg Options, registry provider.Catalog, clk journal.Clock, serviceFactory handler.ServiceFactory, renderer *Renderer, connections handler.ConnectionService) {
-	sessionCfg := cfg.Session
-	mcpCodec := cfg.MCPAuthorizeCodec
-	if mcpCodec == nil {
-		mcpCodec = sessionCfg.MCPAuthorizeCodec
-	}
-	if sessionCfg.MCPAuthorizeCodec == nil {
-		sessionCfg.MCPAuthorizeCodec = mcpCodec
-	}
-	apiHandler := handler.New(sessionCfg, registry, serviceFactory, renderer.catalog, clk, connections)
+	apiHandler := handler.New(cfg.Session, registry, serviceFactory, renderer.catalog, clk, connections)
 	api.HandlerWithOptions(apiHandler, api.ChiServerOptions{
 		BaseRouter: r,
 		ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, _ error) {
@@ -139,7 +131,7 @@ func registerAPIRoutes(r chi.Router, cfg Options, registry provider.Catalog, clk
 
 	registerDiscoveryRoutes(r, cfg.BaseURL)
 	registerLanguageRoute(r, cfg, renderer)
-	registerMCPAuthorizeRoutes(r, cfg, mcpCodec, registry, clk, renderer)
+	registerMCPAuthorizeRoutes(r, cfg, cfg.Session.MCPAuthorizeCodec, registry, clk, renderer)
 }
 
 func registerWebRoutes(r chi.Router, cfg Options, registry provider.Catalog, clk journal.Clock, renderer *Renderer, connections handler.ConnectionService) {
@@ -270,5 +262,3 @@ func requireSession(w http.ResponseWriter, r *http.Request, codec authsession.Co
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 	return false
 }
-
-// Scope browser drafts by provider/account without exposing account labels or credentials.

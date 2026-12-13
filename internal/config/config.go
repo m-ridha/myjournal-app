@@ -120,21 +120,8 @@ func (c Config) Validate() error {
 	if err != nil || len(key) != sessionKeyBytes {
 		return fmt.Errorf("SESSION_KEY must be base64 encoding of exactly 32 random bytes")
 	}
-	providers := c.ProviderIDs()
-	if len(providers) == 0 {
-		return fmt.Errorf("PROVIDERS is required")
-	}
-	seen := make(map[string]bool)
-	for _, name := range providers {
-		if seen[name] {
-			return fmt.Errorf("PROVIDERS contains duplicate provider %q", name)
-		}
-		seen[name] = true
-		switch name {
-		case provider.LocalID, provider.GoogleID:
-		default:
-			return fmt.Errorf("PROVIDERS contains an unsupported provider")
-		}
+	if err := c.ValidateProviders(); err != nil {
+		return err
 	}
 	switch c.ProxyIPSource {
 	case "", ProxyIPNone, ProxyIPRightmostXFF, ProxyIPCFHeader, ProxyIPTrueClientIP, ProxyIPXRealIP:
@@ -142,6 +129,62 @@ func (c Config) Validate() error {
 		return fmt.Errorf("PROXY_IP_SOURCE must be none, rightmost-xff, or an allowlisted header source")
 	}
 	return nil
+}
+
+// ValidateProviders checks configured provider IDs and provider-specific startup invariants.
+func (c Config) ValidateProviders() error {
+	providers := c.ProviderIDs()
+	if len(providers) == 0 {
+		return fmt.Errorf("PROVIDERS is required")
+	}
+	seen := make(map[string]bool, len(providers))
+	for _, name := range providers {
+		if seen[name] {
+			return fmt.Errorf("PROVIDERS contains duplicate provider %q", name)
+		}
+		seen[name] = true
+		switch name {
+		case provider.LocalID:
+			if err := ValidateLoopbackURL(c.BaseURL); err != nil {
+				return err
+			}
+		case provider.GoogleID:
+			if err := c.validateGoogle(); err != nil {
+				return err
+			}
+		case "":
+			return fmt.Errorf("PROVIDERS contains an empty provider name")
+		default:
+			return fmt.Errorf("PROVIDERS contains an unsupported provider")
+		}
+	}
+	return nil
+}
+
+func (c Config) validateGoogle() error {
+	if c.GoogleTestMode {
+		if err := ValidateLoopbackURL(c.BaseURL); err != nil {
+			return fmt.Errorf("google test mode requires localhost: %w", err)
+		}
+	} else {
+		origin, err := url.Parse(c.BaseURL)
+		if err != nil || origin.Scheme != "https" || origin.Hostname() == "" || origin.User != nil || origin.Path != "" || origin.RawQuery != "" || origin.ForceQuery || origin.Fragment != "" {
+			return fmt.Errorf("google requires an HTTPS origin without credentials, path, query or fragment")
+		}
+		if !c.CookieSecure {
+			return fmt.Errorf("google HTTPS deployment requires COOKIE_SECURE=true")
+		}
+	}
+	if c.GoogleClientID == "" || c.GoogleClientSecret == "" {
+		return fmt.Errorf("google OAuth client configuration is missing")
+	}
+	return nil
+}
+
+// IsHTTPS reports whether BaseURL uses the https scheme.
+func (c Config) IsHTTPS() bool {
+	origin, err := url.Parse(c.BaseURL)
+	return err == nil && origin.Scheme == "https"
 }
 
 // ProviderIDs parses and normalizes the configured provider list at startup so

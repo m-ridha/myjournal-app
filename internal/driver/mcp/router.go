@@ -50,25 +50,23 @@ func NewRouter(
 			machine.Get("/oauth-protected-resource/mcp", oauthHandler.ProtectedResourceMetadata)
 			machine.Get("/oauth-authorization-server", oauthHandler.AuthorizationServerMetadata)
 		})
-		wk.MethodNotAllowed(machineMethodNotAllowedHandler(r, cfg.HTTPS))
+		wk.MethodNotAllowed(machineMethodNotAllowedHandler(r, func(sub chi.Router) {
+			applyMCPMiddleware(sub, cfg.HTTPS)
+		}))
 		wk.NotFound(delegateHandler(webHandler))
 	})
 
 	r.Route("/oauth", func(oa chi.Router) {
-		oa.Use(webMiddleware.SecurityHeaders)
-		oa.Use(noindexHeaders)
-		if cfg.HTTPS {
-			oa.Use(webMiddleware.StrictTransportSecurity)
-		}
+		applyMCPSecurityHeaders(oa, cfg.HTTPS)
 		if ipLimiter != nil {
 			oa.Use(ipLimiter.Middleware)
 		}
 		oa.Group(func(machine chi.Router) {
-			applyMCPMiddleware(machine, cfg.HTTPS)
+			applyMCPRequestPipeline(machine)
 			machine.Post("/register", oauthHandler.RegisterClient)
 			machine.Post("/token", oauthHandler.ExchangeToken)
 		})
-		oa.MethodNotAllowed(machineMethodNotAllowedHandler(r, cfg.HTTPS))
+		oa.MethodNotAllowed(machineMethodNotAllowedHandler(r, applyMCPRequestPipeline))
 		oa.NotFound(delegateHandler(webHandler))
 	})
 
@@ -84,11 +82,19 @@ func NewRouter(
 }
 
 func applyMCPMiddleware(r chi.Router, https bool) {
+	applyMCPSecurityHeaders(r, https)
+	applyMCPRequestPipeline(r)
+}
+
+func applyMCPSecurityHeaders(r chi.Router, https bool) {
 	r.Use(webMiddleware.SecurityHeaders)
 	r.Use(noindexHeaders)
 	if https {
 		r.Use(webMiddleware.StrictTransportSecurity)
 	}
+}
+
+func applyMCPRequestPipeline(r chi.Router) {
 	r.Use(middleware.RequestID)
 	r.Use(webMiddleware.RequestLog)
 	r.Use(webMiddleware.Recoverer(func(w http.ResponseWriter, _ *http.Request) {
@@ -104,9 +110,9 @@ func noindexHeaders(next http.Handler) http.Handler {
 	})
 }
 
-func machineMethodNotAllowedHandler(root chi.Router, https bool) http.HandlerFunc {
+func machineMethodNotAllowedHandler(root chi.Router, applyMiddleware func(chi.Router)) http.HandlerFunc {
 	sub := chi.NewRouter()
-	applyMCPMiddleware(sub, https)
+	applyMiddleware(sub)
 	sub.Handle("/*", methodNotAllowedHandler(root))
 	return sub.ServeHTTP
 }

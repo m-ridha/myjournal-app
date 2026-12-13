@@ -37,7 +37,6 @@ const MCPAuthCookieName = "mj_mcp_auth"
 
 const MaxEncodedBytes = 3600
 const MaxCookieBytes = 4096
-const MaxMCPAuthorizeParams = 4096
 
 // Read enforces the same session policy for HTML pages and API handlers.
 func Read(r *http.Request, codec Codec, registry provider.Catalog, now time.Time) (provider.Session, error) {

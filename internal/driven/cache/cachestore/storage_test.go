@@ -340,7 +340,7 @@ func TestInvalidationLockTimeoutRejectsOldFill(t *testing.T) {
 	key := cacheKey{account: "a", kind: "years"}
 	_, generation, _ := c.get(ctx, key)
 	c.gate <- struct{}{}
-	c.invalidateDate(ctx, "a", journal.Date{Year: 2020, Month: 1, Day: 1}, true)
+	c.invalidateDate("a", journal.Date{Year: 2020, Month: 1, Day: 1}, true)
 	c.unlock()
 	if c.active("a") {
 		t.Fatal("failed lock wait did not quarantine account")

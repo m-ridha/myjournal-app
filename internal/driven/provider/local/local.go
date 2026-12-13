@@ -20,7 +20,10 @@ type Provider struct {
 var _ provider.Provider = (*Provider)(nil)
 
 func New(baseURL, dataDir string) *Provider {
-	return &Provider{baseURL: baseURL, dataDir: dataDir}
+	return &Provider{
+		baseURL: baseURL,
+		dataDir: dataDir,
+	}
 }
 
 func (p *Provider) ID() string { return provider.LocalID }
