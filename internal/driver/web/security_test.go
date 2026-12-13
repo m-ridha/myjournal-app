@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+
 	"myjournal-app/internal/config"
 	provider "myjournal-app/internal/core/connection"
 	localProvider "myjournal-app/internal/driven/provider/local"
@@ -90,44 +92,107 @@ func TestLoginCookieHasFixedExpiry(t *testing.T) {
 func TestSecurityHeadersAndExternalScripts(t *testing.T) {
 	cfg := config.Config{BaseURL: testutil.LocalBaseURL, SessionKey: "test-key"}
 	router := newTestRouter(cfg, provider.NewRegistry(localProvider.New(cfg.BaseURL, "")), testutil.StubClock{Time: time.Now()}, nil)
-	for _, path := range []string{"/", "/settings", "/missing", "/api/v1/settings", "/static/js/theme-init.js"} {
-		req := httptest.NewRequest(http.MethodGet, path, nil)
-		res := httptest.NewRecorder()
-		router.ServeHTTP(res, req)
-		policy := res.Header().Get("Content-Security-Policy")
-		for _, directive := range []string{"script-src 'self'", "style-src 'self'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'self'"} {
-			if !strings.Contains(policy, directive) {
-				t.Fatalf("%s missing %s", path, directive)
-			}
-		}
-		if strings.Contains(policy, "unsafe-inline") || strings.Contains(policy, "unsafe-eval") {
-			t.Fatal("unsafe CSP")
-		}
-		if res.Header().Get("X-Content-Type-Options") != "nosniff" || res.Header().Get("X-Frame-Options") != "DENY" || res.Header().Get("Referrer-Policy") != "no-referrer" {
-			t.Fatalf("missing security headers for %s", path)
-		}
-		if !strings.HasPrefix(path, "/static/") && res.Header().Get("Cache-Control") != "no-store" {
-			t.Fatalf("cache allowed for %s", path)
-		}
-		if path == "/" {
-			body := res.Body.String()
-			if strings.Contains(body, "<script>") || !strings.Contains(body, `src="/static/js/theme-init.js"`) {
-				t.Fatal("theme bootstrap must be external")
-			}
-			if strings.Index(body, "/static/js/theme-init.js") > strings.Index(body, "/static/css/app.css") {
-				t.Fatal("theme must initialize before stylesheet")
-			}
-		}
-		if strings.HasPrefix(path, "/static/") && res.Code != 200 {
-			t.Fatal("theme bootstrap asset unavailable")
-		}
+	directives := []string{
+		"script-src 'self'",
+		"style-src 'self'",
+		"object-src 'none'",
+		"base-uri 'none'",
+		"frame-ancestors 'none'",
+		"form-action 'self'",
+		"require-trusted-types-for 'script'",
 	}
-	req := httptest.NewRequest(http.MethodPost, testutil.LocalBaseURL+"/api/v1/logout", nil)
-	req.Header.Set("Sec-Fetch-Site", "cross-site")
-	res := httptest.NewRecorder()
-	router.ServeHTTP(res, req)
-	if res.Code != 403 || res.Header().Get("Content-Security-Policy") == "" || res.Header().Get("Cache-Control") != "no-store" {
-		t.Fatal("cross-origin rejection missing headers")
+	cases := []struct {
+		name         string
+		method       string
+		target       string
+		headers      map[string]string
+		wantStatus   int
+		wantCache    string
+		checkLanding bool
+	}{
+		{
+			name:         "landing page",
+			method:       http.MethodGet,
+			target:       "/",
+			wantCache:    "no-cache",
+			checkLanding: true,
+		},
+		{
+			name:      "settings page",
+			method:    http.MethodGet,
+			target:    "/settings",
+			wantCache: "no-store",
+		},
+		{
+			name:      "not found page",
+			method:    http.MethodGet,
+			target:    "/missing",
+			wantCache: "no-store",
+		},
+		{
+			name:      "api settings",
+			method:    http.MethodGet,
+			target:    "/api/v1/settings",
+			wantCache: "no-store",
+		},
+		{
+			name:       "static theme bootstrap asset",
+			method:     http.MethodGet,
+			target:     "/static/js/theme-init.js",
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "cross-origin rejection",
+			method:     http.MethodPost,
+			target:     testutil.LocalBaseURL + "/api/v1/logout",
+			headers:    map[string]string{"Sec-Fetch-Site": "cross-site"},
+			wantStatus: http.StatusForbidden,
+			wantCache:  "no-store",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, tc.target, nil)
+			for key, value := range tc.headers {
+				req.Header.Set(key, value)
+			}
+			res := httptest.NewRecorder()
+			router.ServeHTTP(res, req)
+
+			if tc.wantStatus != 0 {
+				assert.Equal(t, tc.wantStatus, res.Code)
+			}
+
+			policy := res.Header().Get("Content-Security-Policy")
+			for _, directive := range directives {
+				assert.Contains(t, policy, directive)
+			}
+			assert.NotContains(t, policy, "unsafe-inline")
+			assert.NotContains(t, policy, "unsafe-eval")
+
+			assert.Equal(t, "nosniff", res.Header().Get("X-Content-Type-Options"))
+			assert.Equal(t, "DENY", res.Header().Get("X-Frame-Options"))
+			assert.Equal(t, "no-referrer", res.Header().Get("Referrer-Policy"))
+			assert.Equal(t, "same-origin-allow-popups", res.Header().Get("Cross-Origin-Opener-Policy"))
+			assert.Equal(t, "same-origin", res.Header().Get("Cross-Origin-Resource-Policy"))
+			assert.Equal(t, "camera=(), geolocation=(), microphone=()", res.Header().Get("Permissions-Policy"))
+
+			if tc.wantCache != "" {
+				assert.Equal(t, tc.wantCache, res.Header().Get("Cache-Control"))
+			}
+
+			if tc.checkLanding {
+				body := res.Body.String()
+				assert.NotContains(t, body, "<script>")
+				assert.Contains(t, body, `src="/static/js/theme-init.js?v=`)
+				themeInitIndex := strings.Index(body, "/static/js/theme-init.js")
+				appCSSIndex := strings.Index(body, "/static/css/app.css")
+				assert.NotEqual(t, -1, themeInitIndex)
+				assert.NotEqual(t, -1, appCSSIndex)
+				assert.Less(t, themeInitIndex, appCSSIndex)
+			}
+		})
 	}
 }
 

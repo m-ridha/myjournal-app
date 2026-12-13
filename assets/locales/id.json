@@ -3,6 +3,7 @@
   "app.name": "myjournal",
   "app.description": "Tempat tenang untuk menulis, satu halaman setiap hari.",
   "nav.settings": "Pengaturan",
+  "nav.skipToMain": "Lewati ke konten utama",
   "nav.main": "Navigasi utama",
   "nav.write": "Tulis",
   "nav.entries": "Entri",

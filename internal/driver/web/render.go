@@ -2,6 +2,8 @@ package web
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -19,10 +21,11 @@ const recentEntriesLimit = 10
 
 // Renderer owns an immutable catalog and parsed page templates.
 type Renderer struct {
-	catalog   i18n.Catalog
-	templates *template.Template
-	languages map[string]*Renderer
-	version   string
+	catalog      i18n.Catalog
+	templates    *template.Template
+	languages    map[string]*Renderer
+	version      string
+	assetVersion string
 }
 
 // NewRenderer loads the embedded catalog and templates at startup.
@@ -46,11 +49,15 @@ func NewRendererWithVersion(version string) (*Renderer, error) {
 }
 
 func loadRenderer(source fs.FS) (*Renderer, error) {
-	renderer, err := loadLocaleRenderer(source, "en")
+	assetVersion, err := computeAssetVersion(source)
 	if err != nil {
 		return nil, err
 	}
-	indonesian, err := loadLocaleRenderer(source, "id")
+	renderer, err := loadLocaleRenderer(source, "en", assetVersion)
+	if err != nil {
+		return nil, err
+	}
+	indonesian, err := loadLocaleRenderer(source, "id", assetVersion)
 	if err != nil {
 		return nil, err
 	}
@@ -58,16 +65,67 @@ func loadRenderer(source fs.FS) (*Renderer, error) {
 	return renderer, nil
 }
 
-func loadLocaleRenderer(source fs.FS, locale string) (*Renderer, error) {
+func loadLocaleRenderer(source fs.FS, locale, assetVersion string) (*Renderer, error) {
 	catalog, err := i18n.Load(source, "locales/"+locale+".json")
 	if err != nil {
 		return nil, err
 	}
-	templates, err := template.New("base").Funcs(template.FuncMap{"t": catalog.Text, "upper": strings.ToUpper}).ParseFS(source, "templates/layouts/*.html", "templates/pages/*.html")
+	funcs := template.FuncMap{
+		"t":     catalog.Text,
+		"upper": strings.ToUpper,
+		"asset": func(path string) string {
+			return assetURL(path, assetVersion)
+		},
+	}
+	templates, err := template.New("base").Funcs(funcs).ParseFS(source, "templates/layouts/*.html", "templates/pages/*.html")
 	if err != nil {
 		return nil, err
 	}
-	return &Renderer{catalog: catalog, templates: templates}, nil
+	return &Renderer{catalog: catalog, templates: templates, assetVersion: assetVersion}, nil
+}
+
+func computeAssetVersion(source fs.FS) (string, error) {
+	hasher := sha256.New()
+	err := fs.WalkDir(source, ".", func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		content, err := fs.ReadFile(source, path)
+		if err != nil {
+			return err
+		}
+		_, _ = hasher.Write([]byte(path))
+		_, _ = hasher.Write([]byte{0})
+		_, _ = hasher.Write(content)
+		_, _ = hasher.Write([]byte{0})
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(hasher.Sum(nil))[:12], nil
+}
+
+func assetURL(path, version string) string {
+	if version == "" {
+		return path
+	}
+	return path + "?v=" + version
+}
+
+func withStaticCacheControl(assetVersion string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		values := r.URL.Query()["v"]
+		if assetVersion != "" && len(values) == 1 && values[0] == assetVersion {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "public, no-cache")
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 type pageData struct {
@@ -144,6 +202,9 @@ func (renderer *Renderer) renderPageStatus(w http.ResponseWriter, status int, da
 	if err := renderer.templates.ExecuteTemplate(&body, "base", data); err != nil {
 		http.Error(w, renderer.catalog.Text(i18n.KeyErrorInternal), http.StatusInternalServerError)
 		return
+	}
+	if data.Public != nil && !data.SignedIn {
+		w.Header().Set("Cache-Control", "no-cache")
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)

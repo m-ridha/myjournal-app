@@ -52,7 +52,7 @@ func TestPublicSEO(t *testing.T) {
 			require.Equal(t, http.StatusOK, res.Code)
 			assert.Empty(t, res.Header().Get("X-Robots-Tag"))
 			assert.Equal(t, tc.locale, res.Header().Get("Content-Language"))
-			assert.Equal(t, "no-store", res.Header().Get("Cache-Control"))
+			assert.Equal(t, "no-cache", res.Header().Get("Cache-Control"))
 			body := res.Body.String()
 
 			// Verify the rendered HTML structure.
@@ -115,6 +115,7 @@ func TestPublicSEO(t *testing.T) {
 				assert.Contains(t, body, `itemprop="url" href="https://myjournal.ink/"`)
 				assert.Contains(t, body, `itemtype="https://schema.org/WebApplication"`)
 				assert.Contains(t, body, `itemtype="https://schema.org/FAQPage"`)
+				assert.Equal(t, 1, countHTMLAttributes(t, body, "h2", "class", "mj-sr-only"))
 				assert.Equal(t, 7, countHTMLAttributes(t, body, "div", "itemtype", "https://schema.org/Question"))
 				assert.Equal(t, 7, countHTMLAttributes(t, body, "div", "itemtype", "https://schema.org/Answer"))
 				assert.Contains(t, body, "https://myjournal.ink/mcp")
@@ -215,8 +216,32 @@ func assertUniquePageAssets(t *testing.T, body string) {
 	t.Helper()
 	assert.Equal(t, 1, countHTMLAttributes(t, body, "a", "class", "mj-brand"))
 	for _, script := range []string{"theme-init", "theme", "language", "draft-cleanup", "timezone", "calendar-picker", "app"} {
-		count := countHTMLAttributes(t, body, "script", "src", "/static/js/"+script+".js")
+		count := countScriptPrefix(t, body, "/static/js/"+script+".js")
 		assert.LessOrEqual(t, count, 1, "duplicate script: %s", script)
+	}
+}
+
+func countScriptPrefix(t *testing.T, body, prefix string) int {
+	t.Helper()
+	tokenizer := html.NewTokenizer(strings.NewReader(body))
+	count := 0
+	for {
+		switch tokenizer.Next() {
+		case html.ErrorToken:
+			require.ErrorIs(t, tokenizer.Err(), io.EOF)
+			return count
+		case html.StartTagToken, html.SelfClosingTagToken:
+			token := tokenizer.Token()
+			if token.Data != "script" {
+				continue
+			}
+			for _, attr := range token.Attr {
+				if attr.Key == "src" && (attr.Val == prefix || strings.HasPrefix(attr.Val, prefix+"?v=")) {
+					count++
+					break
+				}
+			}
+		}
 	}
 }
 
@@ -280,6 +305,7 @@ func TestAuthenticatedLocalizedHomeRemainsPublic(t *testing.T) {
 		h.ServeHTTP(res, req)
 		assert.Equal(t, http.StatusOK, res.Code)
 		assert.Empty(t, res.Header().Get("X-Robots-Tag"))
+		assert.Equal(t, "no-store", res.Header().Get("Cache-Control"))
 		assert.Contains(t, res.Body.String(), `href="/entries/today"`)
 		assert.NotContains(t, res.Body.String(), `data-entry-editor`)
 		assert.Contains(t, res.Body.String(), `rel="canonical"`)

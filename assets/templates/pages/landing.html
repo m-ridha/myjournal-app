@@ -60,7 +60,7 @@
 <section class="mj-page-card mj-public-copy mj-reading-page mj-landing-guide">
   <details class="mj-guide-section">
     <summary class="mj-guide-summary">
-      <h2>{{t "landing.start.title"}}</h2>
+      <span class="mj-guide-title">{{t "landing.start.title"}}</span>
     </summary>
     <ol>
       <li>{{t "landing.start.connect"}}</li>
@@ -70,10 +70,11 @@
   </details>
   <div class="mj-guide-divider" aria-hidden="true"></div>
   <details class="mj-guide-section">
-    <summary class="mj-guide-summary">
-      <h2>{{t "landing.questions.title"}}</h2>
+    <summary class="mj-guide-summary" aria-label="{{t "landing.questions.title"}}">
+      <span class="mj-guide-title">{{t "landing.questions.title"}}</span>
     </summary>
     <div class="mj-guide-faq" itemscope itemtype="https://schema.org/FAQPage">
+      <h2 class="mj-sr-only">{{t "landing.questions.title"}}</h2>
       <div itemscope itemprop="mainEntity" itemtype="https://schema.org/Question">
         <h3 itemprop="name">{{t "landing.questions.diary.title"}}</h3>
         <div itemscope itemprop="acceptedAnswer" itemtype="https://schema.org/Answer">

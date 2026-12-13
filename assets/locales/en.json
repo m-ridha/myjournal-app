@@ -3,6 +3,7 @@
   "app.name": "myjournal",
   "app.description": "A quiet place to write, one page a day.",
   "nav.settings": "Settings",
+  "nav.skipToMain": "Skip to main content",
   "nav.main": "Main navigation",
   "nav.write": "Write",
   "nav.entries": "Entries",

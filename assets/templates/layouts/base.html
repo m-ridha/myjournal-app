@@ -4,6 +4,7 @@
   <head{{if and .Public (eq .Page "landing")}} itemscope itemtype="https://schema.org/WebSite"{{end}}>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
     <link rel="manifest" href="/static/manifest.webmanifest">
     {{if eq .Page "landing"}}<meta name="google-site-verification" content="Y1nEpISYFro2F4U1Cn7uCKAddTlEXzDb6wYu4IiH-cA" />{{end}}
     <meta name="description" content="{{.Description}}">
@@ -40,11 +41,12 @@
       <meta name="robots" content="noindex">
     {{end}}
     <link rel="icon" type="image/png" sizes="64x64" href="/static/favicons/myjournal-tab-icon.png">
-    {{if or (eq .Page "editor") (eq .Page "calendar")}}<script src="/static/js/timezone.js"></script>{{end}}
-    <script src="/static/js/theme-init.js"></script>
-    <link rel="stylesheet" href="/static/css/app.css">
+    {{if or (eq .Page "editor") (eq .Page "calendar")}}<script src="{{asset "/static/js/timezone.js"}}"></script>{{end}}
+    <script src="{{asset "/static/js/theme-init.js"}}"></script>
+    <link rel="stylesheet" href="{{asset "/static/css/app.css"}}">
   </head>
   <body class="mj-shell mj-page-{{.Page}}" data-messages="{{.Messages}}" data-draft-scope="{{.DraftScope}}" data-today="{{.Today}}">
+    <a class="mj-skip-link" href="#main-content">{{t "nav.skipToMain"}}</a>
     <header class="mj-header">
       <div class="mj-container mj-header-inner">
         <a class="mj-brand" href="/">
@@ -106,7 +108,7 @@
       </div>
     </header>
 
-    <main class="mj-main">
+    <main id="main-content" class="mj-main">
       <div class="mj-container">
         <section class="mj-card mj-auth-expired" data-auth-expired hidden aria-labelledby="auth-expired-title">
           <h2 id="auth-expired-title">{{t "auth.title"}}</h2>
@@ -154,11 +156,11 @@
 
     </footer>
 
-    <script src="/static/js/theme.js"></script>
-    <script src="/static/js/language.js" defer></script>
-    {{if eq .Page "calendar"}}<script src="/static/js/calendar-picker.js" defer></script>{{end}}
-    <script src="/static/js/draft-cleanup.js" defer></script>
-    {{if .AppScripts}}<script src="/static/js/app.js" defer></script>{{end}}
+    <script src="{{asset "/static/js/theme.js"}}" defer></script>
+    <script src="{{asset "/static/js/language.js"}}" defer></script>
+    {{if eq .Page "calendar"}}<script src="{{asset "/static/js/calendar-picker.js"}}" defer></script>{{end}}
+    <script src="{{asset "/static/js/draft-cleanup.js"}}" defer></script>
+    {{if .AppScripts}}<script src="{{asset "/static/js/app.js"}}" defer></script>{{end}}
   </body>
 </html>
 {{end}}
