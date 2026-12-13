@@ -61,7 +61,7 @@
   if (window.addEventListener) {
     window.addEventListener('storage', (event) => {
       if (!event || (event.key !== null && event.key !== 'mj-theme')) return;
-      syncThemeFromStorage(event.newValue);
+      syncInitialTheme();
     });
   }
 

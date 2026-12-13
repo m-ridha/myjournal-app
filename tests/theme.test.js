@@ -22,9 +22,20 @@ function run(saved = null, blocked = false) {
     },
   };
   globalThis.localStorage = {
-    getItem() { if (blocked) throw new Error('blocked'); return saved; },
-    setItem(k, v) { if (blocked) throw new Error('blocked'); writes.push({ k, v }); },
-    removeItem(k) { if (blocked) throw new Error('blocked'); removals.push(k); },
+    getItem(key) {
+      if (blocked) throw new Error('blocked');
+      return key === 'mj-theme' ? saved : null;
+    },
+    setItem(key, value) {
+      if (blocked) throw new Error('blocked');
+      if (key === 'mj-theme') saved = value;
+      writes.push({ k: key, v: value });
+    },
+    removeItem(key) {
+      if (blocked) throw new Error('blocked');
+      if (key === 'mj-theme') saved = null;
+      removals.push(key);
+    },
   };
   globalThis.window = {
     matchMedia() { return media; },
@@ -67,16 +78,35 @@ assert(f.attrs['data-theme'] === 'dark' && f.metaAttrs.content === 'dark', 'reve
 
 f.storage({ key: 'unrelated', newValue: 'light' });
 assert(f.attrs['data-theme'] === 'dark', 'storage events for unrelated keys are ignored');
+localStorage.setItem('mj-theme', 'light');
 f.storage({ key: 'mj-theme', newValue: 'light' });
 assert(f.attrs['data-theme'] === 'light' && f.metaAttrs.content === 'light', 'storage event updates theme to explicit tab change');
 f.change(false);
 f.change(true);
 assert(f.attrs['data-theme'] === 'light', 'explicit theme from storage event stays fixed across device changes');
+localStorage.removeItem('mj-theme');
 f.storage({ key: 'mj-theme', newValue: null });
 assert(f.attrs['data-theme'] === 'dark' && f.metaAttrs.content === 'dark', 'storage removal reverts theme to system preference');
+localStorage.setItem('mj-theme', 'light');
 f.storage({ key: 'mj-theme', newValue: 'light' });
+localStorage.removeItem('mj-theme');
 f.storage({ key: null, newValue: null });
 assert(f.attrs['data-theme'] === 'dark' && f.metaAttrs.content === 'dark', 'storage clear reverts theme to system preference');
+
+f.change(false);
+f.click();
+assert(
+  f.attrs['data-theme'] === 'dark' && localStorage.getItem('mj-theme') === 'dark',
+  'local toggle saves dark preference while system is light',
+);
+f.storage({ key: 'mj-theme', newValue: null });
+assert(
+  f.attrs['data-theme'] === 'dark' && f.metaAttrs.content === 'dark',
+  'stale storage removal payload does not overwrite newer saved theme',
+);
+f.change(true);
+f.change(false);
+assert(f.attrs['data-theme'] === 'dark', 'newer saved theme remains explicit after stale storage event');
 
 f = run('light');
 assert(f.initial === 'light' && f.initialMeta === 'light' && f.attrs['data-theme'] === 'light', 'saved light overrides dark device');
