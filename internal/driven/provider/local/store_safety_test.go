@@ -18,6 +18,22 @@ import (
 func TestConcurrentStoresRejectStaleSave(t *testing.T) {
 	root := t.TempDir()
 	ctx := context.Background()
+	date := civil.Date{Year: 2026, Month: 10, Day: 9}
+	initial, err := NewStore(root).Put(ctx, date, "original", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertConcurrentStaleConflict(t, 12, func(i int) journal.Store {
+		if i%2 == 1 {
+			return NewStore(filepath.Join(root, ".", "entries", ".."))
+		}
+		return NewStore(root)
+	}, date, initial.Version)
+}
+
+func TestConcurrentProviderStoresRejectStaleSave(t *testing.T) {
+	root := t.TempDir()
+	ctx := context.Background()
 	p := New("", root)
 	date := civil.Date{Year: 2026, Month: 10, Day: 9}
 	initialStore, err := p.Store(ctx, provider.Connection{})
@@ -28,18 +44,71 @@ func TestConcurrentStoresRejectStaleSave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	assertConcurrentStaleConflict(t, 12, func(int) journal.Store {
+		store, storeErr := p.Store(ctx, provider.Connection{})
+		if storeErr != nil {
+			return nil
+		}
+		return store
+	}, date, initial.Version)
+}
+
+func TestConcurrentSeparateProvidersRejectStaleSave(t *testing.T) {
+	root := t.TempDir()
+	ctx := context.Background()
+	date := civil.Date{Year: 2026, Month: 10, Day: 9}
+	initialStore, err := New("", root).Store(ctx, provider.Connection{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, err := initialStore.Put(ctx, date, "original", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertConcurrentStaleConflict(t, 12, func(int) journal.Store {
+		store, storeErr := New("", root).Store(ctx, provider.Connection{})
+		if storeErr != nil {
+			return nil
+		}
+		return store
+	}, date, initial.Version)
+}
+
+func TestDistinctRootsDoNotBlockEachOther(t *testing.T) {
+	ctx := context.Background()
+	storeA := NewStore(t.TempDir())
+	storeB := NewStore(t.TempDir())
+	unlockA, err := storeA.lockMutation(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlockA()
+
+	date := civil.Date{Year: 2026, Month: 10, Day: 9}
+	saved, err := storeB.Put(ctx, date, "independent", "")
+	if err != nil {
+		t.Fatalf("Put() on distinct root failed: %v", err)
+	}
+	if saved.Text != "independent" {
+		t.Fatalf("Put() text = %q, want %q", saved.Text, "independent")
+	}
+}
+
+func assertConcurrentStaleConflict(t *testing.T, workersCount int, newWorkerStore func(int) journal.Store, date civil.Date, base journal.Version) {
+	t.Helper()
+	ctx := context.Background()
 	start := make(chan struct{})
-	results := make(chan error, 12)
+	results := make(chan error, workersCount)
 	var workers sync.WaitGroup
-	for range 12 {
+	for i := range workersCount {
 		workers.Go(func() {
-			store, err := p.Store(ctx, provider.Connection{})
-			if err != nil {
-				results <- err
+			store := newWorkerStore(i)
+			if store == nil {
+				results <- errors.New("nil store")
 				return
 			}
 			<-start
-			_, err = store.Put(ctx, date, "replacement", initial.Version)
+			_, err := store.Put(ctx, date, "replacement", base)
 			results <- err
 		})
 	}
@@ -57,7 +126,7 @@ func TestConcurrentStoresRejectStaleSave(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if successes != 1 || conflicts != 11 {
+	if successes != 1 || conflicts != workersCount-1 {
 		t.Fatalf("successes=%d conflicts=%d", successes, conflicts)
 	}
 }

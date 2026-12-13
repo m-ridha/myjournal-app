@@ -13,18 +13,16 @@ const CallbackPath = "/api/v1/auth/local/callback"
 
 // Provider is the local dev-only storage provider used for UI work without OAuth.
 type Provider struct {
-	baseURL      string
-	dataDir      string
-	mutationLock chan struct{}
+	baseURL string
+	dataDir string
 }
 
 var _ provider.Provider = (*Provider)(nil)
 
 func New(baseURL, dataDir string) *Provider {
 	return &Provider{
-		baseURL:      baseURL,
-		dataDir:      dataDir,
-		mutationLock: make(chan struct{}, 1),
+		baseURL: baseURL,
+		dataDir: dataDir,
 	}
 }
 
@@ -49,7 +47,7 @@ func (p *Provider) Complete(_ context.Context, _ provider.LoginCallback) (provid
 }
 
 func (p *Provider) Store(_ context.Context, _ provider.Connection) (journal.Store, error) {
-	return newStoreWithLock(p.dataDir, p.mutationLock), nil
+	return NewStore(p.dataDir), nil
 }
 
 func (p *Provider) Revoke(_ context.Context, _ provider.Connection) error {

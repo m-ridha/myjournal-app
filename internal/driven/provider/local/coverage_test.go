@@ -81,7 +81,10 @@ func TestLocalTrashFailurePreservesEntry(t *testing.T) {
 func TestLocalMutationWaitCancellation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		store := NewStore(t.TempDir())
-		store.mutationLock <- struct{}{}
+		unlock, err := store.lockMutation(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
 		go func() {
@@ -93,7 +96,13 @@ func TestLocalMutationWaitCancellation(t *testing.T) {
 		if err := <-done; !errors.Is(err, context.Canceled) {
 			t.Fatal(err)
 		}
-		<-store.mutationLock
+		unlock()
+		rootMutationLocks.mu.Lock()
+		remaining := len(rootMutationLocks.entries)
+		rootMutationLocks.mu.Unlock()
+		if remaining != 0 {
+			t.Fatalf("idle lock entries remained: %d", remaining)
+		}
 	})
 }
 func TestAtomicWriteMissingDirectoryAndCancellation(t *testing.T) {
@@ -186,12 +195,15 @@ func TestTrashCancellationAtMutationLockHandoff(t *testing.T) {
 			if _, err := store.Put(context.Background(), date, "synthetic", version); err != nil {
 				t.Fatal(err)
 			}
-			store.mutationLock <- struct{}{}
+			unlock, err := store.lockMutation(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
 			ctx, cancel := context.WithCancel(context.Background())
 			done := make(chan error, 1)
 			go func() { done <- store.Trash(ctx, date) }()
 			synctest.Wait()
-			<-store.mutationLock
+			unlock()
 			cancel()
 			err = <-done
 			if err != nil && !errors.Is(err, context.Canceled) {

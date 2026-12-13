@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"cloud.google.com/go/civil"
@@ -18,46 +19,88 @@ import (
 	"myjournal-app/internal/core/journal"
 )
 
+type rootLockEntry struct {
+	ch   chan struct{}
+	refs int
+}
+
+// rootLocks serializes mutations per canonical root directory within this process
+// and prunes idle entries so lock memory tracks active concurrency rather than lifetime roots.
+type rootLocks struct {
+	mu      sync.Mutex
+	entries map[string]*rootLockEntry
+}
+
+var rootMutationLocks rootLocks
+
+func canonicalRoot(root string) string {
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return filepath.Clean(root)
+	}
+	return filepath.Clean(abs)
+}
+
+func (l *rootLocks) acquire(ctx context.Context, root string) (func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	key := canonicalRoot(root)
+	l.mu.Lock()
+	if l.entries == nil {
+		l.entries = make(map[string]*rootLockEntry)
+	}
+	entry := l.entries[key]
+	if entry == nil {
+		entry = &rootLockEntry{ch: make(chan struct{}, 1)}
+		l.entries[key] = entry
+	}
+	entry.refs++
+	l.mu.Unlock()
+
+	releaseRef := func() {
+		l.mu.Lock()
+		entry.refs--
+		if entry.refs == 0 && l.entries[key] == entry {
+			delete(l.entries, key)
+		}
+		l.mu.Unlock()
+	}
+
+	select {
+	case entry.ch <- struct{}{}:
+		var once sync.Once
+		return func() {
+			once.Do(func() {
+				<-entry.ch
+				releaseRef()
+			})
+		}, nil
+	case <-ctx.Done():
+		releaseRef()
+		return nil, ctx.Err()
+	}
+}
+
 // Store persists entries as plain text files on disk in the local dev directory.
-// Mutation locks coordinate this provider instance, not separate processes.
+// Mutation locks coordinate stores targeting the same root within this process, not separate processes.
 type Store struct {
-	root         string
-	mutationLock chan struct{}
-	entryInfo    func(os.DirEntry) (os.FileInfo, error)
+	root      string
+	entryInfo func(os.DirEntry) (os.FileInfo, error)
 }
 
 var _ journal.Store = (*Store)(nil)
 
 // NewStore constructs a filesystem store rooted in the development data directory.
 func NewStore(root string) *Store {
-	return newStoreWithLock(root, nil)
-}
-
-func newStoreWithLock(root string, mutationLock chan struct{}) *Store {
-	if mutationLock == nil {
-		mutationLock = make(chan struct{}, 1)
-	}
 	return &Store{
-		root:         root,
-		mutationLock: mutationLock,
-		entryInfo:    os.DirEntry.Info,
+		root:      root,
+		entryInfo: os.DirEntry.Info,
 	}
 }
 
 func (s *Store) lockMutation(ctx context.Context) (func(), error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	lock := s.mutationLock
-	if lock == nil {
-		lock = make(chan struct{}, 1)
-	}
-	select {
-	case lock <- struct{}{}:
-		return func() { <-lock }, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
+	return rootMutationLocks.acquire(ctx, s.root)
 }
 
 func (s *Store) ListYears(ctx context.Context) ([]int, error) {
