@@ -124,10 +124,7 @@ for (const locale of ["en", "id"]) {
           .getByText(messages["landing.start.title"], { exact: true })
           .click();
         await page
-          .getByRole("button", {
-            name: messages["landing.questions.title"],
-            exact: true,
-          })
+          .getByLabel(messages["landing.questions.title"], { exact: true })
           .click();
         await expect(
           page.getByText(messages["landing.questions.offline.body"], {
