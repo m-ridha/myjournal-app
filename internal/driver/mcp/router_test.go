@@ -27,7 +27,7 @@ func TestNewRouterRoutingSecurityAndDelegation(t *testing.T) {
 	clk := &testutil.StubClock{Time: now}
 	codec := session.NewCodec("0123456789abcdef0123456789abcdef")
 	registry := connection.NewRegistry(local.New(testutil.LocalBaseURL, t.TempDir()))
-	validator := NewProviderValidator(registry)
+	validator := connection.NewService(registry, clk, nil)
 	replay := NewReplayStore()
 	ipLimiter, err := NewIPLimiter(config.ProxyIPNone, clk)
 	require.NoError(t, err)
@@ -145,6 +145,16 @@ func TestNewRouterRoutingSecurityAndDelegation(t *testing.T) {
 
 	assert.Contains(t, webPaths, "GET /help")
 	assert.Contains(t, webPaths, "GET /oauth/authorize")
+
+	// /oauth/register and /oauth/token set security headers once without duplication.
+	regReq := httptest.NewRequest(http.MethodPost, "/oauth/register", strings.NewReader(`{"client_name":"Test","redirect_uris":["https://example.com/cb"]}`))
+	regReq.RemoteAddr = "198.51.100.60:1234"
+	regRes := httptest.NewRecorder()
+	router.ServeHTTP(regRes, regReq)
+	require.Equal(t, http.StatusCreated, regRes.Code)
+	assert.Equal(t, []string{"nosniff"}, regRes.Header().Values("X-Content-Type-Options"))
+	assert.Equal(t, []string{"noindex"}, regRes.Header().Values("X-Robots-Tag"))
+	assert.Equal(t, []string{"max-age=31536000"}, regRes.Header().Values("Strict-Transport-Security"))
 }
 
 func TestNewRouterPanicRecoveryAndQueryFreeLogs(t *testing.T) {
@@ -169,7 +179,7 @@ func TestNewRouterPanicRecoveryAndQueryFreeLogs(t *testing.T) {
 		codec,
 		registry,
 		panickingFactory,
-		NewProviderValidator(registry),
+		connection.NewService(registry, clk, nil),
 		NewReplayStore(),
 		NewRefreshTracker(),
 		ipLimiter,

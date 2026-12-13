@@ -77,6 +77,11 @@ type FolderLocator interface {
 	FolderURL(ctx context.Context, c Connection) (string, error)
 }
 
+// GrantValidator verifies that an underlying provider grant remains active.
+type GrantValidator interface {
+	ValidateGrant(ctx context.Context, c Connection) error
+}
+
 // LoginStage identifies a bounded, non-sensitive authentication rejection category.
 type LoginStage string
 

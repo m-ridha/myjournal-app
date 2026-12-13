@@ -245,7 +245,7 @@ func (s *Store) Put(ctx context.Context, d civil.Date, text string, base journal
 	epoch.Add(1)
 	entry, err := s.base.Put(ctx, d, text, base)
 	// Failed uploads can be ambiguous; invalidate affected data without retrying.
-	s.cache.invalidateDate(ctx, s.account, d, err != nil || base == "")
+	s.cache.invalidateDate(s.account, d, err != nil || base == "")
 	// Finish the mutation epoch before warming can join subsequent read flights.
 	epoch.Add(1)
 	if err != nil {
@@ -260,7 +260,7 @@ func (s *Store) Trash(ctx context.Context, d civil.Date) error {
 	epoch := s.cache.readEpoch(s.account)
 	epoch.Add(1)
 	err := s.base.Trash(ctx, d)
-	s.cache.invalidateDate(ctx, s.account, d, true)
+	s.cache.invalidateDate(s.account, d, true)
 	epoch.Add(1)
 	if err == nil {
 		s.warm(d, true)
@@ -368,7 +368,7 @@ func (c *Cache) set(ctx context.Context, key cacheKey, value any, generation uin
 // invalidateDate preserves unrelated snapshots without renewing their expiry.
 // Failed deletion quarantines the account stripe until old snapshots expire.
 // Invalidation never changes a backing mutation's result.
-func (c *Cache) invalidateDate(_ context.Context, account string, date civil.Date, membershipMayChange bool) {
+func (c *Cache) invalidateDate(account string, date civil.Date, membershipMayChange bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), invalidationTimeout)
 	defer cancel()
 	// Advance even if the lock wait fails, so pre-mutation loads cannot fill later.

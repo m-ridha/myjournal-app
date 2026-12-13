@@ -78,6 +78,15 @@ type readAuthorization struct {
 	err      error
 }
 
+// ValidateGrant verifies that the stored Google connection has not been revoked.
+func (p *Provider) ValidateGrant(ctx context.Context, c provider.Connection) error {
+	stored, err := decodeCredentials(c)
+	if err != nil {
+		return err
+	}
+	return p.authorizeCredentials(ctx, stored)
+}
+
 // Authorize validates this connection before the cache can release account-wide
 // data. A fresh refresh-token exchange bypasses cached access tokens once per
 // request; subsequent checks still observe successful local disconnects.
@@ -90,20 +99,30 @@ func (s *Store) Authorize(ctx context.Context) error {
 		return err
 	}
 	a.once.Do(func() {
-		unlock, err := a.provider.lock(ctx, "token:"+a.stored.Refresh)
-		if err != nil {
-			a.err = err
-			return
-		}
-		defer unlock()
-		if a.err = a.provider.checkConnection(ctx, a.stored); a.err == nil {
-			_, a.err = a.provider.refreshToken(ctx, a.stored.Refresh)
-		}
+		a.err = a.provider.authorizeCredentials(ctx, a.stored)
 	})
 	if a.err != nil {
 		return a.err
 	}
 	return a.provider.checkConnection(ctx, a.stored)
+}
+
+func (p *Provider) authorizeCredentials(ctx context.Context, stored credentials) error {
+	if err := p.checkConnection(ctx, stored); err != nil {
+		return err
+	}
+	unlock, err := p.lock(ctx, "token:"+stored.Refresh)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if err := p.checkConnection(ctx, stored); err != nil {
+		return err
+	}
+	if _, err := p.refreshToken(ctx, stored.Refresh); err != nil {
+		return err
+	}
+	return p.checkConnection(ctx, stored)
 }
 
 func (p *Provider) checkConnection(ctx context.Context, stored credentials) error {

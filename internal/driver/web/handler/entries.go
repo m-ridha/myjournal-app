@@ -194,17 +194,25 @@ func toOpenAPIDate(d civil.Date) openapi_types.Date {
 }
 
 // encoding/json replaces unpaired UTF-16 escapes; reject them instead of changing text.
-// Called only after JSON syntax validation, so each escape has a complete operand.
 func validateJSONUnicode(payload []byte) error {
 	for i := 0; i < len(payload); i++ {
 		if payload[i] != '\\' {
 			continue
 		}
+		if i+1 >= len(payload) {
+			break
+		}
 		i++
 		if payload[i] != 'u' {
 			continue
 		}
-		value, _ := strconv.ParseUint(string(payload[i+1:i+5]), 16, 16)
+		if i+5 > len(payload) {
+			break
+		}
+		value, err := strconv.ParseUint(string(payload[i+1:i+5]), 16, 16)
+		if err != nil {
+			continue
+		}
 		i += 4
 		if value >= 0xdc00 && value <= 0xdfff {
 			return journal.ErrInvalidText

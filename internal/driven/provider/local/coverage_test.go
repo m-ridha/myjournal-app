@@ -80,11 +80,8 @@ func TestLocalTrashFailurePreservesEntry(t *testing.T) {
 }
 func TestLocalMutationWaitCancellation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		previous := mutationLock
-		mutationLock = make(chan struct{}, 1)
-		defer func() { mutationLock = previous }()
 		store := NewStore(t.TempDir())
-		mutationLock <- struct{}{}
+		store.mutationLock <- struct{}{}
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
 		go func() {
@@ -96,7 +93,7 @@ func TestLocalMutationWaitCancellation(t *testing.T) {
 		if err := <-done; !errors.Is(err, context.Canceled) {
 			t.Fatal(err)
 		}
-		<-mutationLock
+		<-store.mutationLock
 	})
 }
 func TestAtomicWriteMissingDirectoryAndCancellation(t *testing.T) {
@@ -178,9 +175,6 @@ func TestTrashUnwritableDirectoryPreservesEntry(t *testing.T) {
 
 func TestTrashCancellationAtMutationLockHandoff(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		previous := mutationLock
-		mutationLock = make(chan struct{}, 1)
-		defer func() { mutationLock = previous }()
 		store := NewStore(t.TempDir())
 		date := journal.Date{Year: 2020, Month: 1, Day: 1}
 		for range 64 {
@@ -192,12 +186,12 @@ func TestTrashCancellationAtMutationLockHandoff(t *testing.T) {
 			if _, err := store.Put(context.Background(), date, "synthetic", version); err != nil {
 				t.Fatal(err)
 			}
-			mutationLock <- struct{}{}
+			store.mutationLock <- struct{}{}
 			ctx, cancel := context.WithCancel(context.Background())
 			done := make(chan error, 1)
 			go func() { done <- store.Trash(ctx, date) }()
 			synctest.Wait()
-			<-mutationLock
+			<-store.mutationLock
 			cancel()
 			err = <-done
 			if err != nil && !errors.Is(err, context.Canceled) {

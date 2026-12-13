@@ -50,3 +50,4 @@ packages:
           - dir: internal/driver/web
             pkgname: web
       FolderLocator:
+      GrantValidator:

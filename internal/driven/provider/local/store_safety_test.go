@@ -11,14 +11,20 @@ import (
 
 	"cloud.google.com/go/civil"
 
+	provider "myjournal-app/internal/core/connection"
 	"myjournal-app/internal/core/journal"
 )
 
 func TestConcurrentStoresRejectStaleSave(t *testing.T) {
 	root := t.TempDir()
 	ctx := context.Background()
+	p := New("", root)
 	date := civil.Date{Year: 2026, Month: 10, Day: 9}
-	initial, err := NewStore(root).Put(ctx, date, "original", "")
+	initialStore, err := p.Store(ctx, provider.Connection{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, err := initialStore.Put(ctx, date, "original", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,9 +33,13 @@ func TestConcurrentStoresRejectStaleSave(t *testing.T) {
 	var workers sync.WaitGroup
 	for range 12 {
 		workers.Go(func() {
-			store := NewStore(root)
+			store, err := p.Store(ctx, provider.Connection{})
+			if err != nil {
+				results <- err
+				return
+			}
 			<-start
-			_, err := store.Put(ctx, date, "replacement", initial.Version)
+			_, err = store.Put(ctx, date, "replacement", initial.Version)
 			results <- err
 		})
 	}

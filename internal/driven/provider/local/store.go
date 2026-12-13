@@ -18,33 +18,46 @@ import (
 	"myjournal-app/internal/core/journal"
 )
 
-// Local mutations share a bounded process-wide lock, including across Store instances.
-// This does not coordinate separate processes or external filesystem writers.
-var mutationLock = make(chan struct{}, 1)
-
-func lockMutation(ctx context.Context) (func(), error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	select {
-	case mutationLock <- struct{}{}:
-		return func() { <-mutationLock }, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-
 // Store persists entries as plain text files on disk in the local dev directory.
+// Mutation locks coordinate this provider instance, not separate processes.
 type Store struct {
-	root      string
-	entryInfo func(os.DirEntry) (os.FileInfo, error)
+	root         string
+	mutationLock chan struct{}
+	entryInfo    func(os.DirEntry) (os.FileInfo, error)
 }
 
 var _ journal.Store = (*Store)(nil)
 
 // NewStore constructs a filesystem store rooted in the development data directory.
 func NewStore(root string) *Store {
-	return &Store{root: root, entryInfo: os.DirEntry.Info}
+	return newStoreWithLock(root, nil)
+}
+
+func newStoreWithLock(root string, mutationLock chan struct{}) *Store {
+	if mutationLock == nil {
+		mutationLock = make(chan struct{}, 1)
+	}
+	return &Store{
+		root:         root,
+		mutationLock: mutationLock,
+		entryInfo:    os.DirEntry.Info,
+	}
+}
+
+func (s *Store) lockMutation(ctx context.Context) (func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	lock := s.mutationLock
+	if lock == nil {
+		lock = make(chan struct{}, 1)
+	}
+	select {
+	case lock <- struct{}{}:
+		return func() { <-lock }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 func (s *Store) ListYears(ctx context.Context) ([]int, error) {
@@ -144,7 +157,7 @@ func (s *Store) Previews(ctx context.Context, dates []civil.Date, maxBytes int) 
 }
 
 func (s *Store) Put(ctx context.Context, d civil.Date, text string, base journal.Version) (journal.Entry, error) {
-	unlock, err := lockMutation(ctx)
+	unlock, err := s.lockMutation(ctx)
 	if err != nil {
 		return journal.Entry{}, storageError(err)
 	}
@@ -189,7 +202,7 @@ func (s *Store) Put(ctx context.Context, d civil.Date, text string, base journal
 }
 
 func (s *Store) Trash(ctx context.Context, d civil.Date) error {
-	unlock, err := lockMutation(ctx)
+	unlock, err := s.lockMutation(ctx)
 	if err != nil {
 		return storageError(err)
 	}

@@ -43,26 +43,30 @@ func NewReplayStoreWithLimit(maxEntries int) *MemoryReplayStore {
 	}
 }
 
-// Consume purges expired entries first, rejects duplicates with ErrCodeReplayed,
-// and fails closed with ErrReplayCapacity if still full.
+// Consume rejects duplicates with ErrCodeReplayed, purges expired entries only
+// at capacity, and fails closed with ErrReplayCapacity if still full.
 func (s *MemoryReplayStore) Consume(id string, expiresAt time.Time, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	for key, exp := range s.entries {
-		if !exp.After(now) {
-			delete(s.entries, key)
-		}
-	}
-
 	if id == "" || !expiresAt.After(now) {
 		return ErrCodeReplayed
 	}
-	if _, exists := s.entries[id]; exists {
-		return ErrCodeReplayed
+	if existingExp, exists := s.entries[id]; exists {
+		if existingExp.After(now) {
+			return ErrCodeReplayed
+		}
+		delete(s.entries, id)
 	}
 	if len(s.entries) >= s.maxEntries {
-		return ErrReplayCapacity
+		for key, exp := range s.entries {
+			if !exp.After(now) {
+				delete(s.entries, key)
+			}
+		}
+		if len(s.entries) >= s.maxEntries {
+			return ErrReplayCapacity
+		}
 	}
 
 	s.entries[id] = expiresAt
@@ -107,13 +111,15 @@ func (t *MemoryRefreshTracker) CheckReplay(familyID string, generation int, now 
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	purgeExpiredFamilies(t.families, now)
-
 	if familyID == "" || generation < 1 {
 		return ErrRefreshTokenReplayed
 	}
 
 	if existing, exists := t.families[familyID]; exists {
+		if !existing.expiresAt.After(now) {
+			delete(t.families, familyID)
+			return nil
+		}
 		if existing.revoked || generation <= existing.highestUsed {
 			existing.revoked = true
 			t.families[familyID] = existing
@@ -130,27 +136,32 @@ func (t *MemoryRefreshTracker) Use(familyID string, generation int, expiresAt ti
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	purgeExpiredFamilies(t.families, now)
-
 	if familyID == "" || generation < 1 || !expiresAt.After(now) {
 		return ErrRefreshTokenReplayed
 	}
 
 	if existing, exists := t.families[familyID]; exists {
-		if existing.revoked || generation <= existing.highestUsed {
-			existing.revoked = true
-			t.families[familyID] = existing
-			return ErrRefreshTokenReplayed
+		if !existing.expiresAt.After(now) {
+			delete(t.families, familyID)
+		} else {
+			if existing.revoked || generation <= existing.highestUsed {
+				existing.revoked = true
+				t.families[familyID] = existing
+				return ErrRefreshTokenReplayed
+			}
+			t.families[familyID] = refreshFamilyState{
+				highestUsed: generation,
+				expiresAt:   expiresAt,
+			}
+			return nil
 		}
-		t.families[familyID] = refreshFamilyState{
-			highestUsed: generation,
-			expiresAt:   expiresAt,
-		}
-		return nil
 	}
 
 	if len(t.families) >= t.maxEntries {
-		return ErrReplayCapacity
+		purgeExpiredFamilies(t.families, now)
+		if len(t.families) >= t.maxEntries {
+			return ErrReplayCapacity
+		}
 	}
 
 	t.families[familyID] = refreshFamilyState{

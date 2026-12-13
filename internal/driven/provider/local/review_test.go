@@ -23,14 +23,15 @@ func TestCanceledIndexes(t *testing.T) {
 }
 
 func TestCanceledMutationDoesNotWaitForLock(t *testing.T) {
-	unlock, err := lockMutation(context.Background())
+	s := NewStore(t.TempDir())
+	unlock, err := s.lockMutation(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer unlock()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := lockMutation(ctx); !errors.Is(err, context.Canceled) {
+	if _, err := s.lockMutation(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("lockMutation: %v", err)
 	}
 }

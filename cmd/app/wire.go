@@ -58,12 +58,11 @@ func BuildApp(cfg config.Config) (*App, func(), error) {
 		newRefreshTracker,
 		newIPLimiter,
 		mcp.NewUserLimiter,
-		mcp.NewProviderValidator,
 		newTopHandler,
 		wire.Bind(new(provider.Catalog), new(*provider.Registry)),
 		wire.Bind(new(webHandler.ConnectionService), new(*provider.Service)),
 		wire.Bind(new(mcp.Codec), new(*session.Codec)),
-		wire.Bind(new(mcp.ProviderValidator), new(*mcp.RegistryValidator)),
+		wire.Bind(new(mcp.ProviderValidator), new(*provider.Service)),
 		wire.Bind(new(mcp.ReplayStore), new(*mcp.MemoryReplayStore)),
 		wire.Bind(new(mcp.RefreshTracker), new(*mcp.MemoryRefreshTracker)),
 		newHTTPServer,
@@ -143,55 +142,25 @@ func newLogger(cfg config.Config) *slog.Logger {
 }
 
 func newProviderRegistry(cfg config.Config) (*provider.Registry, error) {
-	selected := cfg.ProviderIDs()
-	if len(selected) == 0 {
-		return nil, fmt.Errorf("PROVIDERS must contain at least one provider")
+	if err := cfg.ValidateProviders(); err != nil {
+		return nil, err
 	}
-
+	selected := cfg.ProviderIDs()
 	providers := make([]provider.Provider, 0, len(selected))
-	seen := make(map[string]struct{}, len(selected))
 	for _, name := range selected {
 		switch name {
 		case provider.LocalID:
-			if _, ok := seen[name]; ok {
-				return nil, fmt.Errorf("PROVIDERS contains duplicate provider %q", name)
-			}
-			if err := config.ValidateLoopbackURL(cfg.BaseURL); err != nil {
-				return nil, err
-			}
 			providers = append(providers, localProvider.New(cfg.BaseURL, cfg.LocalDataDir))
-			seen[name] = struct{}{}
 		case provider.GoogleID:
-			if _, ok := seen[name]; ok {
-				return nil, fmt.Errorf("PROVIDERS contains duplicate provider %q", name)
-			}
-			if cfg.GoogleTestMode {
-				if err := config.ValidateLoopbackURL(cfg.BaseURL); err != nil {
-					return nil, fmt.Errorf("Google test mode requires localhost: %w", err)
-				}
-			} else {
-				origin, err := url.Parse(cfg.BaseURL)
-				if err != nil || origin.Scheme != "https" || origin.Hostname() == "" || origin.User != nil || origin.Path != "" || origin.RawQuery != "" || origin.ForceQuery || origin.Fragment != "" {
-					return nil, fmt.Errorf("Google requires an HTTPS origin without credentials, path, query or fragment")
-				}
-				if !cfg.CookieSecure {
-					return nil, fmt.Errorf("Google HTTPS deployment requires COOKIE_SECURE=true")
-				}
-			}
-			gc := googleProvider.Config{ClientID: cfg.GoogleClientID, ClientSecret: cfg.GoogleClientSecret, BaseURL: cfg.BaseURL}
-			if gc.ClientID == "" || gc.ClientSecret == "" {
-				return nil, fmt.Errorf("Google OAuth client configuration is missing")
-			}
-			googleProv, err := googleProvider.New(gc)
+			googleProv, err := googleProvider.New(googleProvider.Config{
+				ClientID:     cfg.GoogleClientID,
+				ClientSecret: cfg.GoogleClientSecret,
+				BaseURL:      cfg.BaseURL,
+			})
 			if err != nil {
 				return nil, err
 			}
 			providers = append(providers, googleProv)
-			seen[name] = struct{}{}
-		case "":
-			return nil, fmt.Errorf("PROVIDERS contains an empty provider name")
-		default:
-			return nil, fmt.Errorf("PROVIDERS contains an unsupported provider")
 		}
 	}
 	return provider.NewRegistry(providers...), nil
@@ -237,20 +206,17 @@ func newConnectionService(registry *provider.Registry, clk journal.Clock) *provi
 	return provider.NewService(registry, clk, rand.Reader)
 }
 func newWebOptions(cfg config.Config, codec *session.Codec) web.Options {
-	origin, _ := url.Parse(cfg.BaseURL)
 	return web.Options{
-		BaseURL:           cfg.BaseURL,
-		Session:           webHandler.Options{Codec: codec, MCPAuthorizeCodec: codec, CookieSecure: cfg.CookieSecure},
-		MCPAuthorizeCodec: codec,
-		HTTPS:             origin != nil && origin.Scheme == "https",
+		BaseURL: cfg.BaseURL,
+		Session: webHandler.Options{Codec: codec, MCPAuthorizeCodec: codec, CookieSecure: cfg.CookieSecure},
+		HTTPS:   cfg.IsHTTPS(),
 	}
 }
 
 func newMCPOptions(cfg config.Config) mcp.Options {
-	origin, _ := url.Parse(cfg.BaseURL)
 	return mcp.Options{
 		BaseURL: cfg.BaseURL,
-		HTTPS:   origin != nil && origin.Scheme == "https",
+		HTTPS:   cfg.IsHTTPS(),
 		Version: version,
 	}
 }
@@ -292,8 +258,7 @@ var (
 	_ authsession.MCPAuthorizeCodec = (*session.Codec)(nil)
 	_ webHandler.ConnectionService  = (*provider.Service)(nil)
 	_ mcp.Codec                     = (*session.Codec)(nil)
-	_ mcp.ProviderValidator         = (*mcp.RegistryValidator)(nil)
-	_ mcp.ReplayStore               = (*mcp.MemoryReplayStore)(nil)
+	_ mcp.ProviderValidator         = (*provider.Service)(nil)
 )
 
 func newSessionCodec(cfg config.Config) *session.Codec { return session.NewCodec(cfg.SessionKey) }

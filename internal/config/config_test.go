@@ -63,15 +63,28 @@ func TestProviderIDsAreCanonical(t *testing.T) {
 		name      string
 		providers string
 		want      []string
+		setup     func(*Config)
 	}{
 		{name: "plain", providers: "local", want: []string{"local"}},
 		{name: "leading tab", providers: "\tlocal", want: []string{"local"}},
 		{name: "trailing newline", providers: "local\n", want: []string{"local"}},
-		{name: "mixed separators", providers: "google;\tlocal\n", want: []string{"google", "local"}},
+		{
+			name:      "mixed separators",
+			providers: "google;\tlocal\n",
+			want:      []string{"google", "local"},
+			setup: func(cfg *Config) {
+				cfg.GoogleTestMode = true
+				cfg.GoogleClientID = "test-client"
+				cfg.GoogleClientSecret = "test-secret"
+			},
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			cfg := validConfig()
 			cfg.Providers = test.providers
+			if test.setup != nil {
+				test.setup(&cfg)
+			}
 			assert.Equal(t, test.want, cfg.ProviderIDs())
 			require.NoError(t, cfg.Validate())
 		})
@@ -88,6 +101,38 @@ func TestValidateRejectsInvalidConfiguration(t *testing.T) {
 		{name: "unknown provider", change: func(cfg *Config) { cfg.Providers = "gogle" }},
 		{name: "invalid base URL", change: func(cfg *Config) { cfg.BaseURL = "localhost:3030" }},
 		{name: "invalid log level", change: func(cfg *Config) { cfg.LogLevel = "verbose" }},
+		{name: "local non-loopback origin", change: func(cfg *Config) { cfg.BaseURL = "https://journal.example.com" }},
+		{name: "google without https", change: func(cfg *Config) {
+			cfg.Providers = "google"
+			cfg.CookieSecure = true
+			cfg.GoogleClientID = "cid"
+			cfg.GoogleClientSecret = "csec"
+		}},
+		{name: "google without secure cookie", change: func(cfg *Config) {
+			cfg.BaseURL = "https://journal.example.com"
+			cfg.Providers = "google"
+			cfg.GoogleClientID = "cid"
+			cfg.GoogleClientSecret = "csec"
+		}},
+		{name: "google with path", change: func(cfg *Config) {
+			cfg.BaseURL = "https://journal.example.com/app"
+			cfg.Providers = "google"
+			cfg.CookieSecure = true
+			cfg.GoogleClientID = "cid"
+			cfg.GoogleClientSecret = "csec"
+		}},
+		{name: "google missing credentials", change: func(cfg *Config) {
+			cfg.BaseURL = "https://journal.example.com"
+			cfg.Providers = "google"
+			cfg.CookieSecure = true
+		}},
+		{name: "google test mode non-loopback", change: func(cfg *Config) {
+			cfg.BaseURL = "https://journal.example.com"
+			cfg.Providers = "google"
+			cfg.GoogleTestMode = true
+			cfg.GoogleClientID = "cid"
+			cfg.GoogleClientSecret = "csec"
+		}},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -136,6 +181,25 @@ func TestGoogleTestModeConfiguration(t *testing.T) {
 	if _, err := Load(); err == nil {
 		t.Fatal("invalid test mode accepted")
 	}
+}
+
+func TestValidateAcceptsValidGoogleConfigurations(t *testing.T) {
+	prod := validConfig()
+	prod.BaseURL = "https://journal.example.com"
+	prod.Providers = "google"
+	prod.CookieSecure = true
+	prod.GoogleClientID = "cid"
+	prod.GoogleClientSecret = "csec"
+	require.NoError(t, prod.Validate())
+	assert.True(t, prod.IsHTTPS())
+
+	testMode := validConfig()
+	testMode.Providers = "google"
+	testMode.GoogleTestMode = true
+	testMode.GoogleClientID = "cid"
+	testMode.GoogleClientSecret = "csec"
+	require.NoError(t, testMode.Validate())
+	assert.False(t, testMode.IsHTTPS())
 }
 
 func TestProxyIPSourceValidation(t *testing.T) {
