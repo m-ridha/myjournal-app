@@ -8,6 +8,9 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	provider "myjournal-app/internal/core/connection"
 	"myjournal-app/internal/core/journal"
 )
@@ -82,9 +85,7 @@ func TestLocalMutationWaitCancellation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		store := NewStore(t.TempDir())
 		unlock, err := store.lockMutation(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, err)
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
 		go func() {
@@ -93,16 +94,13 @@ func TestLocalMutationWaitCancellation(t *testing.T) {
 		}()
 		synctest.Wait()
 		cancel()
-		if err := <-done; !errors.Is(err, context.Canceled) {
-			t.Fatal(err)
-		}
+		err = <-done
 		unlock()
+		require.ErrorIs(t, err, context.Canceled)
 		rootMutationLocks.mu.Lock()
 		remaining := len(rootMutationLocks.entries)
 		rootMutationLocks.mu.Unlock()
-		if remaining != 0 {
-			t.Fatalf("idle lock entries remained: %d", remaining)
-		}
+		assert.Equal(t, 0, remaining)
 	})
 }
 func TestAtomicWriteMissingDirectoryAndCancellation(t *testing.T) {
@@ -189,16 +187,13 @@ func TestTrashCancellationAtMutationLockHandoff(t *testing.T) {
 		for range 64 {
 			entry, err := store.Get(context.Background(), date)
 			version := entry.Version
-			if err != nil && !errors.Is(err, journal.ErrNotFound) {
-				t.Fatal(err)
-			}
-			if _, err := store.Put(context.Background(), date, "synthetic", version); err != nil {
-				t.Fatal(err)
-			}
-			unlock, err := store.lockMutation(context.Background())
 			if err != nil {
-				t.Fatal(err)
+				require.ErrorIs(t, err, journal.ErrNotFound)
 			}
+			_, err = store.Put(context.Background(), date, "synthetic", version)
+			require.NoError(t, err)
+			unlock, err := store.lockMutation(context.Background())
+			require.NoError(t, err)
 			ctx, cancel := context.WithCancel(context.Background())
 			done := make(chan error, 1)
 			go func() { done <- store.Trash(ctx, date) }()
@@ -206,13 +201,11 @@ func TestTrashCancellationAtMutationLockHandoff(t *testing.T) {
 			unlock()
 			cancel()
 			err = <-done
-			if err != nil && !errors.Is(err, context.Canceled) {
-				t.Fatal(err)
-			}
-			if errors.Is(err, context.Canceled) {
-				if got, err := store.Get(context.Background(), date); err != nil || got.Text != "synthetic" {
-					t.Fatal("canceled trash lost content")
-				}
+			if err != nil {
+				require.ErrorIs(t, err, context.Canceled)
+				got, getErr := store.Get(context.Background(), date)
+				require.NoError(t, getErr)
+				assert.Equal(t, "synthetic", got.Text)
 			}
 		}
 	})

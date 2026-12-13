@@ -34,11 +34,32 @@ type rootLocks struct {
 var rootMutationLocks rootLocks
 
 func canonicalRoot(root string) string {
-	abs, err := filepath.Abs(root)
-	if err != nil {
-		return filepath.Clean(root)
+	clean := filepath.Clean(root)
+	if abs, err := filepath.Abs(root); err == nil {
+		clean = filepath.Clean(abs)
 	}
-	return filepath.Clean(abs)
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+		return filepath.Clean(resolved)
+	}
+	curr := clean
+	var tail []string
+	for {
+		parent := filepath.Dir(curr)
+		if parent == curr {
+			break
+		}
+		tail = append(tail, filepath.Base(curr))
+		curr = parent
+		if resolved, err := filepath.EvalSymlinks(curr); err == nil {
+			parts := make([]string, 0, len(tail)+1)
+			parts = append(parts, resolved)
+			for i := len(tail) - 1; i >= 0; i-- {
+				parts = append(parts, tail[i])
+			}
+			return filepath.Clean(filepath.Join(parts...))
+		}
+	}
+	return clean
 }
 
 func (l *rootLocks) acquire(ctx context.Context, root string) (func(), error) {
