@@ -41,7 +41,7 @@ function element() {
   };
   Object.defineProperty(node, 'innerHTML', {
     set() {
-      this.children = [];
+      throw new Error('innerHTML sink must not be used');
     },
   });
   return node;

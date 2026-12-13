@@ -95,7 +95,7 @@ func TestSecurityHeadersAndExternalScripts(t *testing.T) {
 		res := httptest.NewRecorder()
 		router.ServeHTTP(res, req)
 		policy := res.Header().Get("Content-Security-Policy")
-		for _, directive := range []string{"script-src 'self'", "style-src 'self'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'self'"} {
+		for _, directive := range []string{"script-src 'self'", "style-src 'self'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'self'", "require-trusted-types-for 'script'"} {
 			if !strings.Contains(policy, directive) {
 				t.Fatalf("%s missing %s", path, directive)
 			}
@@ -106,12 +106,19 @@ func TestSecurityHeadersAndExternalScripts(t *testing.T) {
 		if res.Header().Get("X-Content-Type-Options") != "nosniff" || res.Header().Get("X-Frame-Options") != "DENY" || res.Header().Get("Referrer-Policy") != "no-referrer" {
 			t.Fatalf("missing security headers for %s", path)
 		}
-		if !strings.HasPrefix(path, "/static/") && res.Header().Get("Cache-Control") != "no-store" {
-			t.Fatalf("cache allowed for %s", path)
+		if res.Header().Get("Cross-Origin-Opener-Policy") != "same-origin-allow-popups" || res.Header().Get("Cross-Origin-Resource-Policy") != "same-origin" || res.Header().Get("Permissions-Policy") != "camera=(), geolocation=(), microphone=()" {
+			t.Fatalf("missing isolation/permissions headers for %s", path)
+		}
+		wantCache := "no-store"
+		if path == "/" {
+			wantCache = "no-cache"
+		}
+		if !strings.HasPrefix(path, "/static/") && res.Header().Get("Cache-Control") != wantCache {
+			t.Fatalf("cache for %s = %q, want %q", path, res.Header().Get("Cache-Control"), wantCache)
 		}
 		if path == "/" {
 			body := res.Body.String()
-			if strings.Contains(body, "<script>") || !strings.Contains(body, `src="/static/js/theme-init.js"`) {
+			if strings.Contains(body, "<script>") || !strings.Contains(body, `src="/static/js/theme-init.js?v=`) {
 				t.Fatal("theme bootstrap must be external")
 			}
 			if strings.Index(body, "/static/js/theme-init.js") > strings.Index(body, "/static/css/app.css") {

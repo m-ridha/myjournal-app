@@ -621,7 +621,7 @@
         .then((data) => {
           if (!Array.isArray(data.items) || data.items.length > listLimit || data.page !== 1 || data.page_size !== listLimit) throw new Error('invalid list');
           if (status) status.textContent = '';
-          listRoot.innerHTML = '';
+          listRoot.replaceChildren();
           if (!data.items || data.items.length === 0) {
             const empty = document.createElement('p');
             empty.className = 'mj-empty-state';
@@ -785,7 +785,7 @@
       if (calendarStatus) calendarStatus.textContent = t('calendar.loading');
       grid.setAttribute('aria-busy', 'true');
       try {
-        grid.innerHTML = '';
+        grid.replaceChildren();
         const response = await protectedFetch(`/api/v1/calendar?month=${requestedMonth}`, undefined, () => request === calendarRequest);
         if (!response.ok) throw new Error(t('calendar.unavailable'));
         const data = await response.json();
@@ -804,7 +804,7 @@
         data.weeks.flat().forEach((day) => grid.appendChild(renderDay(day)));
       } catch (error) {
         if (request !== calendarRequest) return;
-        grid.innerHTML = '';
+        grid.replaceChildren();
         if (calendarStatus) calendarStatus.textContent = t('calendar.unavailable');
       } finally {
         if (request === calendarRequest) grid.setAttribute('aria-busy', 'false');
